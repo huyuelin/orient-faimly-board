@@ -1201,10 +1201,90 @@
     });
   }
 
+  function renderSentinelAndAttribution(snap) {
+    const sgEl = $("sentinelGlanceStrip");
+    if (sgEl) {
+      const sw = snap.sentinel_watchdog || {};
+      const g = sw.glance_10s || {};
+      const sev = String(sw.severity || "GREEN").toUpperCase();
+      sgEl.className = `sentinel-glance level-${sev.toLowerCase()}`;
+      const frozenWarn = snap.risk?.frozen_unknown_order ? " · ⚠️ I7 冻结将暂停自动止损，请核查券商！" : "";
+      const genAgeMin = snap.generated_at
+        ? Math.max(0, (Date.now() - new Date(snap.generated_at.replace(" ", "T") + "+08:00").getTime()) / 60000)
+        : 0;
+      const staleNote = (!IS_LOCAL && snap.phase?.live_trading && genAgeMin > 7)
+        ? ` · ⚠️ 公网数据已滞后 ${Math.round(genAgeMin)} 分钟`
+        : "";
+      sgEl.innerHTML = `
+        <div class="sg-cell">
+          <div class="sg-k">① 开会 10 秒速览 · 安全状态</div>
+          <div class="sg-v">${esc(g.safety_line || "🟢 0-Token Tier-0 哨兵在线")}${esc(frozenWarn)}</div>
+        </div>
+        <div class="sg-cell">
+          <div class="sg-k">② 今日异常事件（红灯才唤醒 Agent）</div>
+          <div class="sg-v">${esc(g.event_line || "今日零异常事件 · I1-I14 完好")}</div>
+        </div>
+        <div class="sg-cell">
+          <div class="sg-k">③ 机器存活与延迟自证（静默 ≠ 死机）</div>
+          <div class="sg-v mono">${esc(g.machine_line || "引擎/虚拟机在线")} · 校验 ${esc(sw.checked_at || snap.generated_at || "--")}${esc(staleNote)}</div>
+        </div>
+        <div class="sg-cell">
+          <div class="sg-k">④ 止损缓冲 &amp; L4 收缩协方差风险</div>
+          <div class="sg-v">${esc(g.risk_line || "全仓安全缓冲充足")}</div>
+        </div>
+      `;
+    }
+
+    const a6El = $("attribution6lCard");
+    if (a6El) {
+      const a6 = snap.attribution_6l || {};
+      const rec = a6.nav_reconciliation;
+      const l4 = a6.layers?.L4_portfolio_risk || {};
+      const l5 = a6.layers?.L5_trading_decision || {};
+      if (!rec) {
+        a6El.innerHTML = "";
+        return;
+      }
+      const mrcTop = (l4.mrc_top || []).slice(0, 3)
+        .map((x) => `${esc(x.name)} ${Number(x.risk_share_pct || 0).toFixed(1)}%`)
+        .join(" · ");
+      const shEv = l5.shadow_events || {};
+      a6El.innerHTML = `
+        <div class="attr6-header">
+          <div style="font-weight:700;font-size:13px;">📊 6 层逐分平账归因桥 &amp; Ledoit-Wolf 边际风险贡献 (MRC)</div>
+          <span class="badge badge-ok">对账差额 ¥${Number(rec.reconcile_gap_yuan || 0).toFixed(2)} · 区间 ${esc(a6.period_start || "")} ~ ${esc(a6.as_of_date || "")}</span>
+        </div>
+        <div class="attr6-grid">
+          <div class="attr6-box">
+            <div class="attr6-box-k">官方券商累计净值变化 (ΔNAV)</div>
+            <div class="attr6-box-v mono ${dirClass(rec.official_cum_pnl_yuan)}">${fmtMoney(rec.official_cum_pnl_yuan, true)} (${fmtPct(rec.official_cum_pnl_pct)})</div>
+            <div class="attr6-box-s">基线 ¥${Number(rec.baseline_equity_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:2})} → 现值 ¥${Number(rec.latest_eod_equity_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:2})}</div>
+          </div>
+          <div class="attr6-box">
+            <div class="attr6-box-k">ML 已实现 + 在手浮盈 + 旧仓残差</div>
+            <div class="attr6-box-v mono">${fmtMoney(rec.ml_realized_net_pnl_yuan, true)} / ${fmtMoney(rec.ml_open_unrealized_pnl_yuan, true)}</div>
+            <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 旧仓与现金差 ${fmtMoney(rec.legacy_and_cash_residual_yuan, true)}</div>
+          </div>
+          <div class="attr6-box">
+            <div class="attr6-box-k">L4 收缩协方差 MRC &amp; 有效下注数</div>
+            <div class="attr6-box-v mono">泛科技风险 ${Number(l4.tech_cluster_risk_share_pct || 0).toFixed(1)}% · N_eff=${esc(l4.effective_bets ?? "--")}</div>
+            <div class="attr6-box-s">组合年化波动 ${Number(l4.portfolio_ann_vol_pct || 0).toFixed(1)}% · Top3: ${mrcTop || "--"}</div>
+          </div>
+          <div class="attr6-box">
+            <div class="attr6-box-k">隔夜美股 60d Beta &amp; L5 影子观测</div>
+            <div class="attr6-box-v mono">β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"} · β_QQQ ${l4.portfolio_beta_us_qqq ?? "--"}</div>
+            <div class="attr6-box-s">影子累计(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0} · E4=${shEv.E4_COND_NTZ_REVIEW || 0} · E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
+          </div>
+        </div>
+      `;
+    }
+  }
+
   function renderAll(snap) {
     state.snap = snap;
     renderIndicesAndHealth(snap);
     renderMarginAlerts(snap);
+    renderSentinelAndAttribution(snap);
     renderHeroAndKPI(snap);
     renderPipelineLayers(snap);
     renderBoardsOverview(snap);

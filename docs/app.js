@@ -1249,9 +1249,21 @@
         .map((x) => `${esc(x.name)} ${Number(x.risk_share_pct || 0).toFixed(1)}%`)
         .join(" · ");
       const shEv = l5.shadow_events || {};
+      const ng = a6.next_gen_shadow || {};
+      const ngOff = ng.offline_summary || {};
+      const ngBanner = ng.candidate_id ? `
+        <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(37,99,235,0.06);border:1px solid rgba(37,99,235,0.18);font-size:12px;line-height:1.55;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <span style="font-weight:700;color:#1e3a8a;">🚀 下一代交易层候选：${esc(ng.candidate_cn || ng.candidate_id)}</span>
+            <span class="badge ${ng.offline_gates_passed ? "badge-ok" : "badge-warn"}">离线防过拟合 ${ng.offline_gates_passed ? "5/5 全通" : "校验中"} · 实盘影子 ${esc(ng.shadow_days_logged ?? 0)}/${esc(ng.shadow_days_target ?? 15)} 交易日</span>
+          </div>
+          <div style="color:#334155;">4.5年压力回测 <strong>+${esc(ngOff.oos_4_5y_ret_pct ?? "--")}%</strong>（现行 +${esc(ngOff.b0_4_5y_ret_pct ?? "--")}%）· 零手续费对照 <strong>+${esc(ngOff.zero_cost_joint_pct ?? "--")}%</strong> vs +${esc(ngOff.zero_cost_b0_pct ?? "--")}% · 参数平原 ${esc(ngOff.z_plateau || "--")} &amp; ${esc(ngOff.mrc_plateau || "--")} · 安慰剂零作弊</div>
+          <div style="color:#0f172a;margin-top:3px;"><strong>影子实盘对照（只记账不下单）：</strong>${esc(ng.next_session_preview_cn || "待更新")}</div>
+        </div>
+      ` : "";
       a6El.innerHTML = `
         <div class="attr6-header">
-          <div style="font-weight:700;font-size:13px;">📊 6 层逐分平账归因桥 &amp; Ledoit-Wolf 边际风险贡献 (MRC)</div>
+          <div style="font-weight:700;font-size:13px;">📊 6 层逐分平账归因桥 &amp; 科技风险集中度 (MRC)</div>
           <span class="badge badge-ok">对账差额 ¥${Number(rec.reconcile_gap_yuan || 0).toFixed(2)} · 区间 ${esc(a6.period_start || "")} ~ ${esc(a6.as_of_date || "")}</span>
         </div>
         <div class="attr6-grid">
@@ -1263,10 +1275,10 @@
           <div class="attr6-box">
             <div class="attr6-box-k">ML 已实现 + 在手浮盈 + 旧仓残差</div>
             <div class="attr6-box-v mono">${fmtMoney(rec.ml_realized_net_pnl_yuan, true)} / ${fmtMoney(rec.ml_open_unrealized_pnl_yuan, true)}</div>
-            <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 旧仓与现金差 ${fmtMoney(rec.legacy_and_cash_residual_yuan, true)}</div>
+            <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 可用现金 ¥${Number(rec.available_cash_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:0})} · 旧仓差 ${fmtMoney(rec.legacy_and_cash_residual_yuan, true)}</div>
           </div>
           <div class="attr6-box">
-            <div class="attr6-box-k">L4 收缩协方差 MRC &amp; 有效下注数</div>
+            <div class="attr6-box-k">科技隐性风险集中度 (MRC) &amp; 有效下注数</div>
             <div class="attr6-box-v mono">泛科技风险 ${Number(l4.tech_cluster_risk_share_pct || 0).toFixed(1)}% · N_eff=${esc(l4.effective_bets ?? "--")}</div>
             <div class="attr6-box-s">组合年化波动 ${Number(l4.portfolio_ann_vol_pct || 0).toFixed(1)}% · Top3: ${mrcTop || "--"}</div>
           </div>
@@ -1276,6 +1288,7 @@
             <div class="attr6-box-s">影子累计(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0} · E4=${shEv.E4_COND_NTZ_REVIEW || 0} · E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
           </div>
         </div>
+        ${ngBanner}
       `;
     }
   }

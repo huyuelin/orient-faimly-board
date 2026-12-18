@@ -1,0 +1,1294 @@
+(() => {
+  "use strict";
+
+  const IS_LOCAL = ["127.0.0.1", "localhost", ""].includes(window.location.hostname);
+  const REFRESH_MS = IS_LOCAL ? 5000 : 30000;
+
+  const state = {
+    snap: null,
+    autoRefresh: true,
+    timerId: null,
+    activeBuyTab: "chinext",
+    activeNewsFilter: "important",
+    activeWireFilter: "official",
+    newsSearch: "",
+    activeFactorCat: "全部",
+    factorSort: "mb_desc",
+    activeMarginFilter: "all",
+    highlightedPipeLayer: null,
+  };
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function fmtMoney(v, signed = false) {
+    const n = Number(v || 0);
+    const sign = signed ? (n > 0 ? "+" : n < 0 ? "-" : "") : (n < 0 ? "-" : "");
+    return `${sign}¥${Math.abs(n).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function fmtWan(v) {
+    const n = Number(v || 0);
+    return `¥${(n / 10000).toFixed(2)}万`;
+  }
+
+  function fmtPct(v, signed = true, digits = 2) {
+    if (v == null || Number.isNaN(Number(v))) return "--";
+    const n = Number(v);
+    const sign = signed && n > 0 ? "+" : "";
+    return `${sign}${n.toFixed(digits)}%`;
+  }
+
+  // A-Share color convention: >0 Red (up), <0 Green (down)
+  function dirClass(v) {
+    const n = Number(v || 0);
+    if (n > 0.0001) return "text-up";
+    if (n < -0.0001) return "text-down";
+    return "text-muted";
+  }
+
+  function dirBadge(v) {
+    const n = Number(v || 0);
+    if (n > 0.0001) return "badge-up";
+    if (n < -0.0001) return "badge-down";
+    return "badge-muted";
+  }
+
+  function renderIndicesAndHealth(snap) {
+    const idxHtml = (snap.indices || []).map((ix) => {
+      const cls = dirClass(ix.chg_pct);
+      return `<span class="idx-item">
+        <span class="idx-name">${esc(ix.label)}</span>
+        <span class="idx-px mono">${ix.price ? ix.price.toFixed(2) : "--"}</span>
+        <span class="mono ${cls}" style="font-weight:700;">${fmtPct(ix.chg_pct)}</span>
+      </span>`;
+    }).join("");
+    $("indicesStrip").innerHTML = idxHtml;
+
+    const ag = snap.system?.agents || {};
+    const at = ag["local.ashare.autotrader"] || {};
+    const vm = ag["local.ashare.orientvm"] || {};
+    const ax = snap.system?.ax || {};
+    const errB = snap.system?.stderr_bytes ?? 0;
+
+    $("healthStrip").innerHTML = `
+      <span class="badge ${at.running ? "badge-down" : "badge-up"}">引擎 ${at.running ? "在线 PID " + at.pid : "离线"}</span>
+      <span class="badge ${vm.running ? "badge-down" : "badge-up"}">虚拟机 ${vm.running ? "运行中" : "停止"}</span>
+      <span class="badge ${ax.warmup_ok ? "badge-ok" : "badge-warn"}">AX v${esc(ax.version || "5.5")} ${ax.persistent ? "常驻" : ""}</span>
+      <span class="badge ${errB === 0 ? "badge-down" : "badge-up"}">错误日志 ${errB} B</span>
+    `;
+  }
+
+  function renderHeroAndKPI(snap) {
+    const ph = snap.phase || {};
+    const pb = $("phaseBadge");
+    pb.textContent = ph.label || "监控中";
+    pb.className = `badge ${ph.live_trading ? "badge-up" : "badge-ok"}`;
+
+    $("strategyBadge").textContent = snap.narration?.strategy_badge || "v7.7 方案B";
+    $("lastUpdateText").textContent = `同步于 ${snap.generated_at}`;
+    $("nowDoingText").textContent = snap.narration?.now_doing || "";
+    $("nextActionText").textContent = snap.narration?.next_action || "";
+    $("nextTdPill").textContent = `下个交易日: ${snap.next_trading_date || "--"}`;
+
+    const a = snap.account || {};
+    const r = snap.risk || {};
+    const reg = r.market_regime || {};
+    const mg = r.macro_guard || {};
+    const shIdx = (snap.indices || []).find((x) => x.symbol === "sh000001");
+    const excessToday = shIdx ? (a.today_pnl_pct - shIdx.chg_pct) : null;
+
+    $("kpiGrid").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label"><span>可交易总净值</span><span class="badge badge-muted">023 独控</span></div>
+        <div class="kpi-value mono">${fmtMoney(a.tradable_equity)}</div>
+        <div class="kpi-sub"><span>持仓 ${fmtWan(a.holdings_mv)} (${a.position_pct}%)</span></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>今日盈亏</span><span class="badge ${dirBadge(a.today_pnl_yuan)}">${fmtPct(a.today_pnl_pct)}</span></div>
+        <div class="kpi-value mono ${dirClass(a.today_pnl_yuan)}">${fmtMoney(a.today_pnl_yuan, true)}</div>
+        <div class="kpi-sub">${excessToday != null ? `跑赢上证 <b class="mono ${dirClass(excessToday)}">${fmtPct(excessToday)}</b>` : "相对昨收基线"}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>累计实盘盈亏</span><span class="badge ${dirBadge(a.cum_pnl_yuan)}">${fmtPct(a.cum_pnl_pct)}</span></div>
+        <div class="kpi-value mono ${dirClass(a.cum_pnl_yuan)}">${fmtMoney(a.cum_pnl_yuan, true)}</div>
+        <div class="kpi-sub">基线 ${fmtMoney(a.initial_equity)} (12-14起)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>可用现金 / 可买子弹</span><span class="badge badge-ok">5% 安全垫</span></div>
+        <div class="kpi-value mono">${fmtMoney(a.available_cash)}</div>
+        <div class="kpi-sub">可花 <b class="mono">${fmtWan(a.spendable_cash)}</b> · 创业板首单约 <b class="mono">${fmtWan(a.cn_budget_est)}</b></div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>实盘持仓槽位</span><span class="badge ${a.slots_used < a.slots_max ? "badge-up" : "badge-accent"}">${a.slots_used < a.slots_max ? `空余 ${a.slots_max - a.slots_used} 席` : "满额运行"}</span></div>
+        <div class="kpi-value mono">${a.slots_used} <span style="font-size:14px;color:var(--muted);font-weight:600;">/ ${a.slots_max} 仓</span></div>
+        <div class="kpi-sub">${esc(snap.narration?.slot_summary || "")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label"><span>大盘择时 &amp; 隔夜宏观</span><span class="badge ${reg.risk_off ? "badge-warn" : "badge-ok"}">${reg.risk_off ? "RISK_OFF 避险" : "正常进攻"}</span></div>
+        <div class="kpi-value mono" style="font-size:18px;">宽度 ${reg.breadth_pct ?? "--"}%</div>
+        <div class="kpi-sub">宏观门禁 <b class="${mg.level === "GREEN" ? "text-down" : "text-warn"}">${esc(mg.level || "GREEN")}</b> · 选股日期 ${esc(reg.picks_as_of || "--")}</div>
+      </div>
+    `;
+  }
+
+  function renderBoardsOverview(snap) {
+    const html = (snap.boards_overview || []).map((b) => {
+      const hasOpen = b.live && b.slots_max > 0 && b.slots_used < b.slots_max && b.key !== "etf";
+      const cls = hasOpen ? "board-card open-slot" : (b.live ? "board-card live" : "board-card");
+      const statusBadge = b.live
+        ? (hasOpen ? `<span class="badge badge-up">待买入 ${b.slots_max - b.slots_used} 席</span>` : `<span class="badge badge-accent">自动买卖已开</span>`)
+        : `<span class="badge badge-muted">只读影子观察</span>`;
+      const dayTxt = b.day_pct != null ? `<span class="mono ${dirClass(b.day_pct)}" style="font-weight:700;">${fmtPct(b.day_pct)}</span>` : "";
+      const slotTxt = b.key === "hk_sh"
+        ? `0 / 0 <span style="font-size:11.5px;color:var(--muted);font-weight:500;">(未开实盘)</span>`
+        : b.key === "etf"
+          ? `${b.slots_used} / ${b.slots_max} <span style="font-size:11.5px;color:var(--muted);font-weight:500;">(熊市待命)</span>`
+          : `${b.slots_used} / ${b.slots_max} <span style="font-size:11.5px;color:var(--muted);font-weight:500;">席位</span>`;
+
+      return `<div class="${cls}">
+        <div class="board-top">
+          <span class="board-name">${esc(b.name)}</span>
+          ${statusBadge}
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;">
+          <div class="board-slots mono">${slotTxt}</div>
+          ${dayTxt}
+        </div>
+        <div class="board-role">${esc(b.role)}</div>
+        <div class="board-rule">${esc(b.rule)}</div>
+        <div class="mono" style="font-size:11px;color:var(--accent);margin-top:2px;">${esc(b.metric || "")}</div>
+      </div>`;
+    }).join("");
+    $("boardsGrid").innerHTML = html;
+  }
+
+  function renderEquityCurveAndRisk(snap) {
+    const a = snap.account || {};
+    const r = snap.risk || {};
+    const curve = a.equity_curve || [];
+    $("cumBadge").textContent = `累计 ${fmtPct(a.cum_pnl_pct)} (${fmtMoney(a.cum_pnl_yuan, true)})`;
+    $("cumBadge").className = `badge ${dirBadge(a.cum_pnl_yuan)}`;
+
+    // SVG Equity Chart
+    if (curve.length >= 2) {
+      const W = 620, H = 175, padL = 62, padR = 24, padT = 18, padB = 30;
+      const vals = curve.map((c) => c.equity);
+      const minV = Math.min(...vals) * 0.9985;
+      const maxV = Math.max(...vals) * 1.0015;
+      const span = Math.max(1, maxV - minV);
+      const xOf = (i) => padL + (i / (curve.length - 1)) * (W - padL - padR);
+      const yOf = (v) => padT + (1 - (v - minV) / span) * (H - padT - padB);
+
+      const pts = curve.map((c, i) => [xOf(i), yOf(c.equity)]);
+      const lineD = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+      const areaD = `${lineD} L${pts[pts.length - 1][0].toFixed(1)},${(H - padB).toFixed(1)} L${pts[0][0].toFixed(1)},${(H - padB).toFixed(1)} Z`;
+      const isUp = a.cum_pnl_yuan >= 0;
+      const strokeCol = isUp ? "#dc2626" : "#059669";
+
+      const gridLines = [0, 0.5, 1].map((t) => {
+        const y = padT + t * (H - padT - padB);
+        const val = maxV - t * span;
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3,3"/>
+                <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)" font-family="SF Mono,monospace">${(val / 10000).toFixed(2)}万</text>`;
+      }).join("");
+
+      const nodes = curve.map((c, i) => {
+        const [x, y] = pts[i];
+        const lbl = c.date.replace("2026-", "");
+        return `<g>
+          <circle cx="${x}" cy="${y}" r="4.5" fill="${strokeCol}" stroke="var(--surface)" stroke-width="2">
+            <title>${esc(c.date)}: ${fmtMoney(c.equity)} (${fmtPct(c.ret_pct)})</title>
+          </circle>
+          <text x="${x}" y="${y - 9}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${strokeCol}" font-family="SF Mono,monospace">${fmtPct(c.ret_pct, true, 2)}</text>
+          <text x="${x}" y="${H - 10}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${esc(lbl)}</text>
+        </g>`;
+      }).join("");
+
+      $("equityChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="eqGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="${strokeCol}" stop-opacity="0.22"/>
+            <stop offset="100%" stop-color="${strokeCol}" stop-opacity="0.01"/>
+          </linearGradient>
+        </defs>
+        ${gridLines}
+        <path d="${areaD}" fill="url(#eqGrad)"/>
+        <path d="${lineD}" fill="none" stroke="${strokeCol}" stroke-width="2.6" stroke-linejoin="round"/>
+        ${nodes}
+      </svg>`;
+    }
+
+    // Stacked Allocation Bar
+    const hList = snap.holdings || [];
+    const mvMain = hList.filter((h) => h.board === "main").reduce((s, h) => s + h.mv, 0);
+    const mvStar = hList.filter((h) => h.board === "star").reduce((s, h) => s + h.mv, 0);
+    const mvCn = hList.filter((h) => h.board === "chinext").reduce((s, h) => s + h.mv, 0);
+    const tot = Math.max(1, a.tradable_equity || 1);
+    const pMain = (mvMain / tot) * 100;
+    const pStar = (mvStar / tot) * 100;
+    const pCn = (mvCn / tot) * 100;
+    const pSpend = (a.spendable_cash / tot) * 100;
+    const pRes = (a.cash_reserve_yuan / tot) * 100;
+
+    $("allocSummaryText").textContent = `股票 ${a.position_pct}% · 现金 ${(100 - a.position_pct).toFixed(1)}%`;
+    $("allocBar").innerHTML = `
+      <div class="stack-seg" style="width:${pMain.toFixed(1)}%;background:#2563eb;" title="主板 ${pMain.toFixed(1)}%"></div>
+      <div class="stack-seg" style="width:${pStar.toFixed(1)}%;background:#7c3aed;" title="科创板 ${pStar.toFixed(1)}%"></div>
+      <div class="stack-seg" style="width:${pCn.toFixed(1)}%;background:#ec4899;" title="创业板 ${pCn.toFixed(1)}%"></div>
+      <div class="stack-seg" style="width:${pSpend.toFixed(1)}%;background:#10b981;" title="可买子弹 ${pSpend.toFixed(1)}%"></div>
+      <div class="stack-seg" style="width:${pRes.toFixed(1)}%;background:#94a3b8;" title="现金安全垫 ${pRes.toFixed(1)}%"></div>
+    `;
+    $("allocLegend").innerHTML = `
+      <span><i class="legend-dot" style="background:#2563eb;"></i>主板 ${pMain.toFixed(1)}% (${fmtWan(mvMain)})</span>
+      <span><i class="legend-dot" style="background:#7c3aed;"></i>科创板 ${pStar.toFixed(1)}% (${fmtWan(mvStar)})</span>
+      <span><i class="legend-dot" style="background:#ec4899;"></i>创业板 ${pCn.toFixed(1)}% (${fmtWan(mvCn)})</span>
+      <span><i class="legend-dot" style="background:#10b981;"></i>可花子弹 ${pSpend.toFixed(1)}% (${fmtWan(a.spendable_cash)})</span>
+      <span><i class="legend-dot" style="background:#94a3b8;"></i>现金垫 ${pRes.toFixed(1)}% (${fmtWan(a.cash_reserve_yuan)})</span>
+    `;
+
+    // Memorial lock box
+    const mem = (a.memorial_locked || []).map((m) => `<span class="badge badge-muted">🔒 ${esc(m.code)} ${esc(m.name)}</span>`).join(" ");
+    $("memorialBox").innerHTML = `
+      <div><b>永久纪念仓四层硬锁：</b>${mem}</div>
+      <span class="text-muted">编译级 + Broker + 同步 + 计划四层隔离，绝不买卖、不占槽位</span>
+    `;
+
+    // Risk Meters
+    const lossToday = Number(r.today_loss_yuan || 0);
+    const halt1 = Number(r.daily_entry_halt_yuan || 10000);
+    const halt2 = Number(r.daily_circuit_yuan || 25000);
+    const dd = Number(r.dd_from_peak_pct || 0);
+    const ddHalf = Number(r.b20_dd_half_pct || 8);
+    const ddOff = Number(r.b20_dd_disable_pct || 12);
+
+    const anyWarn = r.entry_halt_triggered || r.circuit_halted || r.frozen_unknown_order || dd >= ddHalf;
+    $("riskStatusBadge").textContent = anyWarn ? "风控告警中" : "全部在安全区";
+    $("riskStatusBadge").className = `badge ${anyWarn ? "badge-up" : "badge-down"}`;
+
+    $("riskMeters").innerHTML = `
+      <div class="meter-item">
+        <div class="meter-head">
+          <span><b>① 日内亏损禁买软刹</b>（亏至 -¥${halt1.toLocaleString()} 停新买、保留全部卖出）</span>
+          <span class="mono ${lossToday > 0 ? "text-down" : "text-muted"}">已亏 ¥${lossToday.toLocaleString()} / ¥${halt1.toLocaleString()}</span>
+        </div>
+        <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, (lossToday / halt1) * 100).toFixed(1)}%;background:${lossToday >= halt1 ? "#dc2626" : "#10b981"};"></div></div>
+      </div>
+      <div class="meter-item">
+        <div class="meter-head">
+          <span><b>② 日内极端熔断红线</b>（亏至 -¥${halt2.toLocaleString()} 全系统保护）</span>
+          <span class="mono">已亏 ¥${lossToday.toLocaleString()} / ¥${halt2.toLocaleString()}</span>
+        </div>
+        <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, (lossToday / halt2) * 100).toFixed(1)}%;background:${lossToday >= halt2 * 0.7 ? "#dc2626" : "#0284c7"};"></div></div>
+      </div>
+      <div class="meter-item">
+        <div class="meter-head">
+          <span><b>③ 峰值回撤 20cm 自动降权/关闭</b>（回撤 ${ddHalf}% 减半 · ${ddOff}% 关闭新买）</span>
+          <span class="mono">当前回撤 ${dd.toFixed(2)}% (峰值 ${fmtMoney(r.peak_equity)})</span>
+        </div>
+        <div class="meter-track"><div class="meter-fill" style="width:${Math.min(100, (dd / ddOff) * 100).toFixed(1)}%;background:${dd >= ddHalf ? "#d97706" : "#7c3aed"};"></div></div>
+      </div>
+      <div class="meter-item">
+        <div class="meter-head">
+          <span><b>④ I7 未知委托冻结状态</b>（遇 AX 超时自动锁户防重复下单）</span>
+          <span class="badge ${r.frozen_unknown_order ? "badge-up" : "badge-down"}">${r.frozen_unknown_order ? "已冻结需核账" : "畅通无冻结"}</span>
+        </div>
+      </div>
+    `;
+
+    $("sectorPills").innerHTML = (r.sector_exposure || []).map((s) =>
+      `<span class="sector-pill ${s.full ? "full" : ""}">${esc(s.sector)} <span class="mono">${s.count}/${s.cap}</span>${s.full ? " 已满" : ""}</span>`
+    ).join("");
+  }
+
+  function renderHoldings(snap) {
+    const hList = snap.holdings || [];
+    $("holdingsCountBadge").textContent = `当前持仓 ${hList.length} 只`;
+    const ro = snap.risk?.market_regime?.risk_off;
+    $("regimePill").textContent = ro ? "大盘 RISK_OFF 避险模式" : `大盘正常 (宽度 ${snap.risk?.market_regime?.breadth_pct ?? "--"}%)`;
+    $("regimePill").className = `badge ${ro ? "badge-warn" : "badge-ok"}`;
+
+    $("sellRulesGrid").innerHTML = (snap.sell_rules || []).map((sr) => `
+      <div class="rule-mini">
+        <div class="rule-mini-title">${esc(sr.name)}</div>
+        <div class="rule-mini-trig">${esc(sr.trigger)} <span class="text-muted" style="font-weight:400;">· ${esc(sr.window)}</span></div>
+        <div class="rule-mini-desc">${esc(sr.desc)}</div>
+      </div>
+    `).join("");
+
+    const verdictBadge = (lvl, txt) => {
+      if (lvl === "danger") return `<span class="badge badge-up">${esc(txt)}</span>`;
+      if (lvl === "warn") return `<span class="badge badge-warn">${esc(txt)}</span>`;
+      if (lvl === "profit") return `<span class="badge badge-up">${esc(txt)}</span>`;
+      if (lvl === "watch") return `<span class="badge badge-ok">${esc(txt)}</span>`;
+      return `<span class="badge badge-down">${esc(txt)}</span>`;
+    };
+
+    const boardBadge = (b, cn) => {
+      if (b === "star") return `<span class="badge badge-purple">${esc(cn)}</span>`;
+      if (b === "chinext") return `<span class="badge badge-up">${esc(cn)}</span>`;
+      return `<span class="badge badge-accent">${esc(cn)}</span>`;
+    };
+
+    $("holdingsTbody").innerHTML = hList.map((h) => {
+      const rankHtml = h.cur_rank != null
+        ? `<div class="rank-bar-wrap">
+            <div style="display:flex;justify-content:space-between;gap:10px;font-size:11.5px;white-space:nowrap;">
+              <b class="mono">#${h.cur_rank} <span class="text-muted" style="font-weight:400;">/ ${h.univ_n}</span></b>
+              <span class="mono text-muted">Top ${h.rank_pct}%</span>
+            </div>
+            <div class="rank-bar-track" title="D1 后10% 红线: #${h.d1_cut}">
+              <div class="d1-cut-mark"></div>
+              <div class="rank-marker" style="left:${Math.min(99, Math.max(2, h.rank_pct))}%;"></div>
+            </div>
+            <div style="font-size:10.5px;color:var(--muted);margin-top:2px;">D1红线 #${h.d1_cut} (余 ${h.d1_buffer_ranks} 名)</div>
+          </div>`
+        : `<span class="badge badge-warn">今日&lt;5000万未进池</span><div style="font-size:10.5px;color:var(--muted);margin-top:2px;">防误杀保护 · 不触发D1</div>`;
+
+      const newsBadge = h.news_alert && h.news_alert !== "NONE"
+        ? `<span class="badge badge-up">${esc(h.news_alert)}</span>`
+        : `<span class="badge badge-down">安全 (${h.news_count}条)</span>`;
+      const ma = h.margin_alert;
+      let marginInline = "";
+      if (ma && ma.level === "RED") {
+        const txt = ma.severity === "RED_1D" ? `两融单日 ${fmtPct(ma.chg_1d_pct, true, 1)}` : `两融5日 ${fmtPct(ma.chg_5d_pct, true, 1)}`;
+        marginInline = `<div><a href="#sec-margin" class="inline-margin-pill" style="text-decoration:none;">🚨 ${esc(txt)}</a></div>`;
+      } else if (ma && ma.level === "YELLOW") {
+        marginInline = `<div><a href="#sec-margin" class="inline-margin-pill near" style="text-decoration:none;">⚠ 两融单日 ${fmtPct(ma.chg_1d_pct, true, 1)}</a></div>`;
+      }
+
+      return `<tr class="${h.verdict_level === "danger" ? "row-highlight" : ""}">
+        <td>
+          <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+            <span class="mono" style="font-weight:800;font-size:13px;">第 ${h.sell_priority} 顺位</span>
+            ${verdictBadge(h.verdict_level, h.verdict)}
+          </div>
+        </td>
+        <td>
+          <div class="stock-cell">
+            <div class="stock-name">${esc(h.name)} ${boardBadge(h.board, h.board_cn)}</div>
+            <div class="stock-meta"><span class="mono">${esc(h.code)}</span> · <span>${esc(h.sector)}</span></div>
+          </div>
+        </td>
+        <td class="num-col">
+          <div class="mono" style="font-weight:700;">${fmtMoney(h.mv)}</div>
+          <div class="mono text-muted" style="font-size:11px;">${h.shares.toLocaleString()}股 · 占 ${h.weight_pct}%</div>
+        </td>
+        <td class="num-col">
+          <div class="mono" style="font-weight:700;">¥${h.price.toFixed(2)}</div>
+          <div class="mono text-muted" style="font-size:11px;">成本 ¥${h.cost.toFixed(2)}</div>
+        </td>
+        <td class="num-col mono ${dirClass(h.day_chg_pct)}" style="font-weight:700;">${fmtPct(h.day_chg_pct)}</td>
+        <td class="num-col">
+          <div class="mono ${dirClass(h.pnl_yuan)}" style="font-weight:700;">${fmtMoney(h.pnl_yuan, true)}</div>
+          <div class="mono ${dirClass(h.pnl_pct)}" style="font-size:11.5px;font-weight:600;">${fmtPct(h.pnl_pct)}</div>
+        </td>
+        <td>${rankHtml}</td>
+        <td class="num-col">
+          <div class="mono" style="font-weight:700;">已持 ${h.held_td_today} 天</div>
+          <div class="mono text-muted" style="font-size:11px;">15日换仓剩 ${h.days_to_cadence} 天</div>
+        </td>
+        <td style="max-width:265px;font-size:12px;color:var(--ink-2);line-height:1.45;">
+          ${esc(h.nearest_trigger)}
+        </td>
+        <td>${newsBadge}${marginInline}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderBuyQueues(snap) {
+    const bq = snap.buy_queues || {};
+    const cn = bq.chinext || {};
+    const mb = bq.main || {};
+    const st = bq.star || {};
+    const etf = bq.etf || {};
+    const hk = bq.hk_sh || {};
+
+    const tabs = [
+      { id: "chinext", label: `创业板 (${cn.cur_slots}/${cn.max_slots})`, badge: cn.open_slots > 0 ? "明日优先买!" : "满仓", hot: cn.open_slots > 0 },
+      { id: "main", label: `主板 (${mb.cur_slots}/${mb.max_slots})`, badge: mb.open_slots > 0 ? `空${mb.open_slots}席` : "满仓待腾槽" },
+      { id: "star", label: `科创板 (${st.cur_slots}/${st.max_slots})`, badge: st.open_slots > 0 ? `空${st.open_slots}席` : "满仓待腾槽" },
+      { id: "etf", label: `避险 ETF`, badge: etf.risk_off_active ? "已激活" : "熊市待命" },
+      { id: "hk_sh", label: `沪港通`, badge: "只读观察" },
+    ];
+
+    $("buyTabs").innerHTML = tabs.map((t) =>
+      `<button class="tab-btn ${state.activeBuyTab === t.id ? "active" : ""}" data-tab="${t.id}">
+        ${esc(t.label)}
+        <span class="badge ${t.hot ? "badge-up" : "badge-muted"}">${esc(t.badge)}</span>
+      </button>`
+    ).join("");
+
+    $("buyTabs").querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeBuyTab = btn.dataset.tab;
+        renderBuyQueues(state.snap);
+      });
+    });
+
+    const br = snap.buy_rules || {};
+    const tab = state.activeBuyTab;
+
+    if (tab === "chinext" || tab === "main" || tab === "star") {
+      const q = bq[tab];
+      const gateTxt = tab === "main" ? br.main_gate : br.b20_gate;
+      const openMsg = q.open_slots > 0
+        ? `<b class="text-up">当前空余 ${q.open_slots} 席位！下个交易日 09:50 后将按下方「第1顺位」自动买入</b>`
+        : `<b>当前 ${q.cur_slots}/${q.max_slots} 已满仓</b>：仅当该板块有持仓触发卖出腾出槽位后，按下方顺位自动补入`;
+      $("buyGateBanner").innerHTML = `
+        <div>${openMsg} · 买入时间窗：<span class="mono">${esc(br.window)}</span> · 优先级：${esc(br.priority)}</div>
+        <div style="margin-top:4px;color:var(--muted);">硬门槛：${esc(gateTxt)}</div>
+      `;
+
+      const statusBadge = (c) => {
+        if (c.status === "ELIGIBLE") {
+          const isFirst = c.buy_order === 1 && q.open_slots > 0;
+          return isFirst
+            ? `<span class="badge badge-up">★ 第1顺位首选</span>`
+            : `<span class="badge badge-accent">第 ${c.buy_order} 顺位可买</span>`;
+        }
+        if (c.status === "HELD") return `<span class="badge badge-purple">已持仓</span>`;
+        if (c.status === "VETO_NEWS") return `<span class="badge badge-up">新闻硬否决</span>`;
+        if (c.status === "SKIP_SECTOR") return `<span class="badge badge-warn">行业2/2已满跳过</span>`;
+        if (c.status === "SKIP_HOT") return `<span class="badge badge-muted">跳过防过热</span>`;
+        if (c.status === "SKIP_PRICE") return `<span class="badge badge-muted">超股价上限</span>`;
+        return `<span class="badge badge-muted">${esc(c.skip_reason || c.status)}</span>`;
+      };
+
+      const rowsHtml = (q.candidates || []).slice(0, 35).map((c) => {
+        const hl = c.status === "ELIGIBLE" && c.buy_order === 1 && q.open_slots > 0;
+        return `<tr class="${hl ? "row-highlight" : ""}">
+          <td class="mono" style="font-weight:700;">#${c.rank}</td>
+          <td>${statusBadge(c)}</td>
+          <td>
+            <div class="stock-cell">
+              <div class="stock-name">${esc(c.name)} <span class="mono text-muted" style="font-size:11.5px;font-weight:500;">${esc(c.code)}</span></div>
+              <div class="stock-meta">${esc(c.sector)} · 行业占用 ${c.sector_used}/${c.sector_cap}</div>
+            </div>
+          </td>
+          <td class="num-col mono" style="font-weight:700;">¥${c.price.toFixed(2)}</td>
+          <td class="num-col mono ${dirClass(c.chg_pct)}" style="font-weight:600;">${fmtPct(c.chg_pct)}</td>
+          <td class="num-col mono" style="font-weight:700;color:var(--accent);">${c.score.toFixed(4)}</td>
+          <td class="num-col mono text-muted">${c.sym_rk.toFixed(3)} / ${c.lgbm_rk.toFixed(3)}</td>
+          <td class="num-col mono text-muted">${c.turnover_rate.toFixed(1)}% · ${c.amount_m.toFixed(0)}M</td>
+          <td>${c.news_veto ? `<span class="badge badge-up">否决</span>` : `<span class="badge badge-down">通过 (${c.news_events}条)</span>`}</td>
+          <td style="font-size:11.5px;color:var(--muted);">${esc(c.skip_reason || (hl ? "明日 09:50 满足涨跌幅与点差即自动买入" : "满足全部门槛，排队候补"))}</td>
+        </tr>`;
+      }).join("");
+
+      $("buyPanelContent").innerHTML = `
+        <div class="table-wrap" style="max-height:460px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);">
+          <table>
+            <thead>
+              <tr>
+                <th>模型排名</th>
+                <th>买入排队状态</th>
+                <th>股票 / 行业占用</th>
+                <th class="num-col">现价</th>
+                <th class="num-col">今日涨跌</th>
+                <th class="num-col">综合得分</th>
+                <th class="num-col">Sym / LGBM</th>
+                <th class="num-col">换手 / 成交额</th>
+                <th>新闻排雷</th>
+                <th>系统判定说明</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    } else if (tab === "etf") {
+      $("buyGateBanner").innerHTML = `
+        <div><b>避险 ETF 防御引擎：</b>仅当大盘切入 <b>RISK_OFF</b>（上证跌破 MA60 且全市场宽度 &lt;28%）时，自动清仓股票并将最高 90% 资金切换至站上 MA60 且动量为正的 Top 2 避险资产。</div>
+        <div style="margin-top:4px;color:var(--muted);">溢价防接盘门限：${esc(etf.qdii_guard || "")} · 当前状态：${etf.risk_off_active ? "已激活" : "未触发（大盘正常，持续待命）"}</div>
+      `;
+      const rowsHtml = (etf.rows || []).map((e) => `
+        <tr>
+          <td><div class="stock-name">${esc(e.name)} <span class="mono text-muted">${esc(e.code)}</span></div></td>
+          <td class="num-col mono" style="font-weight:700;">¥${e.price.toFixed(3)}</td>
+          <td class="num-col mono ${dirClass(e.day_chg_pct)}">${fmtPct(e.day_chg_pct)}</td>
+          <td class="num-col mono">${e.ma20 != null ? e.ma20.toFixed(3) : "--"} / ${e.ma60 != null ? e.ma60.toFixed(3) : "--"}</td>
+          <td class="num-col mono ${dirClass(e.mom20_pct)}">${fmtPct(e.mom20_pct)}</td>
+          <td class="num-col mono ${dirClass(e.mom60_pct)}">${fmtPct(e.mom60_pct)}</td>
+          <td class="num-col mono">${e.sharpe_mom != null ? e.sharpe_mom.toFixed(3) : "--"}</td>
+          <td>${e.eligible ? `<span class="badge badge-up">符合避险切入</span>` : `<span class="badge badge-muted">不达标 (${esc(e.reason)})</span>`}</td>
+        </tr>
+      `).join("");
+      $("buyPanelContent").innerHTML = `
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
+          <table>
+            <thead>
+              <tr>
+                <th>避险 ETF</th><th class="num-col">现价</th><th class="num-col">今日涨跌</th>
+                <th class="num-col">MA20 / MA60</th><th class="num-col">20日动量</th><th class="num-col">60日动量</th>
+                <th class="num-col">夏普动量</th><th>是否合格</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      $("buyGateBanner").innerHTML = `
+        <div><b>沪港通核心 12 股（只读观察，未开启自动下单）：</b>当前 12 只核心港股站上 MA60 数量仅 <b class="mono">${hk.above_ma60_count ?? 0}/${hk.n_tracked ?? 12}</b>，整体处于弱势下行区，且港股通往返印花税摩擦 ~0.22% + 东方赢家 AX 暂未适配港股下单界面，因此严守安全线不强行实盘。</div>
+      `;
+      const leaders = (hk.top3_rs_leaders || []).map((x) => `
+        <tr>
+          <td><div class="stock-name">${esc(x.name)} <span class="mono text-muted">${esc(x.symbol)}</span></div></td>
+          <td class="num-col mono">HK$${Number(x.price_hkd || 0).toFixed(2)}</td>
+          <td class="num-col mono ${dirClass(x.day_ret_pct)}">${fmtPct(x.day_ret_pct)}</td>
+          <td class="num-col mono ${dirClass(x.mom20_pct)}">${fmtPct(x.mom20_pct)}</td>
+          <td class="num-col mono ${dirClass(x.mom60_pct)}">${fmtPct(x.mom60_pct)}</td>
+          <td>${x.above_ma60 ? `<span class="badge badge-up">站上MA60</span>` : `<span class="badge badge-muted">MA60下方</span>`}</td>
+        </tr>
+      `).join("");
+      $("buyPanelContent").innerHTML = `
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
+          <table>
+            <thead>
+              <tr><th>港股通相对强势前3</th><th class="num-col">现价</th><th class="num-col">今日涨跌</th><th class="num-col">20日动量</th><th class="num-col">60日动量</th><th>趋势状态</th></tr>
+            </thead>
+            <tbody>${leaders}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    // Dad Watchlist callout
+    const dad = snap.dad_watchlist || [];
+    if (dad.length) {
+      $("dadWatchBox").innerHTML = `
+        <div class="memorial-box" style="border-style:solid;border-color:var(--accent-border);background:var(--accent-soft);">
+          <div>
+            <b>👀 老爸自选股只读异动雷达（仅提醒不自动下单）：</b>
+            ${dad.map((d) => `<span class="mono" style="margin-left:8px;"><b>${esc(d.name)}(${esc(d.symbol)})</b> 现价 ¥${d.price.toFixed(2)} (${fmtPct(d.chg_pct)}) · 目标突破 ¥${d.breakout_price.toFixed(2)} (${d.gap_to_breakout_pct != null ? `差 ${d.gap_to_breakout_pct > 0 ? "+" : ""}${d.gap_to_breakout_pct}%` : "--"}) · ${esc(d.note)}</span>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  function renderNews(snap) {
+    const n = snap.news || {};
+    const bc = n.board_counts || {};
+    const vetoes = Object.keys(n.confirmed_live_vetoes || {}).length;
+    const cov = n.coverage || {};
+    const covTxt = cov.all_100pct
+      ? `100%全覆盖 (持仓${(cov.holdings||[]).join("/")}, 主${(cov.main_cands||[]).join("/")}, 创${(cov.chinext_cands||[]).join("/")}, 科${(cov.star_cands||[]).join("/")})`
+      : `扫描 ${n.total_scanned_symbols || 0} 只`;
+    $("newsMetaBadge").textContent = `${covTxt} · 同步 ${n.generated_at || "--"}`;
+
+    $("newsSummaryStrip").innerHTML = `
+      <div class="kpi-card">
+        <div class="kpi-label">监控标的数</div>
+        <div class="kpi-value mono">${n.total_scanned_symbols || 0} 只</div>
+        <div class="kpi-sub">主板${bc.main||0} · 创业${bc.chinext||0} · 科创${bc.star||0} · 港股${bc.hk_sh||0}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">今日归档公告数</div>
+        <div class="kpi-value mono">${n.total_ledger_events || 0} 条</div>
+        <div class="kpi-sub">官方公告 + 巨潮 + 7×24快讯</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">大模型复核调用</div>
+        <div class="kpi-value mono">${n.llm_calls_today || 0} 次</div>
+        <div class="kpi-sub">${esc(n.llm_models?.primary || "DeepSeek-Flash")} + ${esc(n.llm_models?.quorum || "HY4-Flash")}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">当前买侧硬否决</div>
+        <div class="kpi-value mono ${vetoes > 0 ? "text-up" : "text-down"}">${vetoes} / ${n.max_vetoes_per_day || 3}</div>
+        <div class="kpi-sub">${vetoes > 0 ? "已自动拦截暴雷候选" : "今日所有候选安全无雷"}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">正向追消息加分</div>
+        <div class="kpi-value mono">0.0</div>
+        <div class="kpi-sub">严防假利好追高，仅做排雷否决</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">LLM 通道熔断</div>
+        <div class="kpi-value" style="font-size:17px;">${n.llm_breaker_open ? `<span class="text-up">已熔断(降级放行)</span>` : `<span class="text-down">通道健康</span>`}</div>
+        <div class="kpi-sub">主循环 &lt;1ms 异步读取绝不卡盘</div>
+      </div>
+    `;
+
+    const filters = [
+      { id: "important", label: `重要/非例行 (${n.important_count || 0})` },
+      { id: "all", label: "全部" },
+      { id: "holding", label: "仅持仓" },
+      { id: "chinext", label: "创业板" },
+      { id: "main", label: "主板" },
+      { id: "star", label: "科创板" },
+      { id: "hk_sh", label: "港股" },
+    ];
+    $("newsBoardFilters").innerHTML = filters.map((f) =>
+      `<button class="tab-btn ${state.activeNewsFilter === f.id ? "active" : ""}" style="padding:5px 10px;font-size:12px;" data-nf="${f.id}">${esc(f.label)}</button>`
+    ).join("");
+    $("newsBoardFilters").querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.activeNewsFilter = b.dataset.nf;
+        renderNewsTableOnly();
+        renderNews(state.snap);
+      });
+    });
+
+    renderNewsTableOnly();
+
+    // 5-tier Media Authority Hierarchy cards
+    const authLevels = n.authority_hierarchy || [];
+    const tierCnts = n.authority_tier_counts || {};
+    const authBadgeCls = (code) => {
+      if (code === "L1A") return "badge-up";
+      if (code === "L1B") return "badge-purple";
+      if (code === "L2") return "badge-accent";
+      if (code === "L3") return "badge-ok";
+      return "badge-muted";
+    };
+    $("authorityTiersGrid").innerHTML = authLevels.map((lv) => `
+      <div class="board-card ${lv.code === "L1A" || lv.code === "L1B" ? "live" : ""}">
+        <div class="board-top">
+          <span class="badge ${authBadgeCls(lv.code)}">${esc(lv.code)} · 权重 ${Number(lv.weight).toFixed(2)}</span>
+          <span class="mono text-muted" style="font-size:11px;">半衰期 ${lv.half_life_h}h</span>
+        </div>
+        <div class="board-name" style="font-size:12.5px;">${esc(lv.label)}</div>
+        <div class="board-rule">${esc(lv.desc)}</div>
+        <div class="mono" style="font-size:11px;color:var(--accent);">本轮要闻捕获: <b>${tierCnts[lv.code] ?? 0}</b> 条</div>
+      </div>
+    `).join("");
+
+    // Authoritative macro/policy wires filter + render
+    const wfBtns = [
+      { id: "official", label: "官媒/部委 (L1A+L1B)" },
+      { id: "all", label: `全部 (${(n.authority_macro_wires || []).length})` },
+      { id: "L2", label: "一线财经 (L2)" },
+    ];
+    $("wireTierFilters").innerHTML = wfBtns.map((b) =>
+      `<button class="tab-btn ${state.activeWireFilter === b.id ? "active" : ""}" style="padding:4px 9px;font-size:11.5px;" data-wf="${b.id}">${esc(b.label)}</button>`
+    ).join("");
+    $("wireTierFilters").querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.activeWireFilter = b.dataset.wf;
+        renderNews(state.snap);
+      });
+    });
+
+    const macroWires = (n.authority_macro_wires || []).filter((w) => {
+      if (state.activeWireFilter === "official") return w.authority_code === "L1A" || w.authority_code === "L1B";
+      if (state.activeWireFilter === "L2") return w.authority_code === "L2";
+      return true;
+    });
+    $("authorityWiresList").innerHTML = macroWires.length ? macroWires.slice(0, 20).map((w) => `
+      <div class="wire-item">
+        <div class="wire-meta">
+          <span>
+            <span class="badge ${authBadgeCls(w.authority_code)}">${esc(w.authority_code)} · 权重 ${Number(w.source_weight || 0).toFixed(2)}</span>
+            <b style="margin-left:5px;color:var(--ink);">${esc(w.publisher)}</b>
+          </span>
+          <span class="mono">${esc((w.display_time || "").slice(0, 16))}</span>
+        </div>
+        <div class="wire-text">${esc(w.text)}</div>
+      </div>
+    `).join("") : `<div class="wire-item text-muted">当前筛选级别暂无最新宏观要闻</div>`;
+
+    // TACO wires
+    const wires = n.taco_macro_wires || [];
+    $("tacoWiresList").innerHTML = wires.length ? wires.map((w) => `
+      <div class="wire-item">
+        <div class="wire-meta">
+          <span><b>${esc((w.publishers || [w.source]).join(" / "))}</b> · ${esc(w.display_time)}</span>
+          <span>
+            <span class="badge badge-warn">TACO嘴炮风险 ${(Number(w.taco_risk || 0) * 100).toFixed(0)}%</span>
+            <span class="badge badge-muted">波动冲击 ${Number(w.volatility_shock || 0).toFixed(2)}</span>
+          </span>
+        </div>
+        <div class="wire-text">${esc(w.text)}</div>
+      </div>
+    `).join("") : `<div class="wire-item text-muted">今日暂无高 TACO 风险宏观嘴炮事件</div>`;
+
+    // Macro anchors
+    const anc = snap.risk?.macro_guard?.anchors || {};
+    const us = anc.us || {};
+    const anchorItems = [
+      ["美股纳指 QQQ", us.usQQQ],
+      ["美股标普 SPY", us.usSPY],
+      ["费城半导体 SOXX", us.usSOXX],
+      ["中概互联 KWEB", us.usKWEB],
+      ["富时 A50 期货", anc.hf_CHA50CFD],
+      ["纳指期货 NQ", anc.hf_NQ],
+      ["国际黄金 GC", anc.hf_GC],
+      ["离岸人民币 CNH", anc.USDCNH],
+    ];
+    $("macroAnchorsGrid").innerHTML = anchorItems.map(([k, v]) => `
+      <div class="anchor-pill">
+        <span class="anchor-k">${esc(k)}</span>
+        <span class="anchor-v mono ${dirClass(v)}">${fmtPct(v)}</span>
+      </div>
+    `).join("");
+
+    $("newsRuleNote").innerHTML = `
+      <div><b>数据源：</b>${esc(n.sources_desc)}</div>
+      <div style="margin-top:4px;"><b>运行节奏：</b>${esc(n.schedule_desc)}</div>
+    `;
+  }
+
+  function renderNewsTableOnly() {
+    const items = (state.snap?.news?.recent_items || []).filter((it) => {
+      if (state.activeNewsFilter === "important" && !it.is_important) return false;
+      if (state.activeNewsFilter === "holding" && !it.is_holding) return false;
+      if (!["all", "holding", "important"].includes(state.activeNewsFilter) && it.board !== state.activeNewsFilter) return false;
+      if (state.newsSearch) {
+        const q = state.newsSearch.toLowerCase();
+        const hay = `${it.symbol} ${it.name} ${it.title} ${it.reason}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const authPill = (code, wt) => {
+      const cls = code === "L1A" ? "badge-up" : (code === "L1B" ? "badge-purple" : (code === "L2" ? "badge-accent" : (code === "L3" ? "badge-ok" : "badge-muted")));
+      return `<span class="badge ${cls}" style="font-size:10.5px;padding:1px 6px;">${esc(code || "L3")} · ${Number(wt || 0).toFixed(2)}</span>`;
+    };
+
+    $("newsTbody").innerHTML = items.length ? items.slice(0, 80).map((it) => {
+      const vb = it.verdict_level === "danger" ? "badge-up" : (it.verdict_level === "warn" ? "badge-warn" : "badge-down");
+      return `<tr>
+        <td style="white-space:nowrap;">
+          <div class="stock-name" style="font-size:12.5px;">
+            ${esc(it.name)}
+            ${it.is_holding ? `<span class="badge badge-purple">持仓</span>` : `<span class="badge badge-muted">${esc(it.board_cn)}</span>`}
+          </div>
+          <div style="margin-top:3px;display:flex;align-items:center;gap:4px;">
+            ${authPill(it.authority_code, it.source_weight)}
+            <span style="font-size:11px;color:var(--ink-2);">${esc(it.publisher || "")}</span>
+          </div>
+          <div class="mono text-muted" style="font-size:10.5px;margin-top:2px;">${esc(it.symbol)} · ${esc(it.display_time)}</div>
+        </td>
+        <td style="max-width:280px;font-weight:500;color:var(--ink);line-height:1.45;">${esc(it.title)}</td>
+        <td style="max-width:270px;">
+          <div style="display:flex;gap:5px;align-items:center;margin-bottom:3px;flex-wrap:wrap;">
+            <span class="badge ${vb}">${esc(it.verdict)}</span>
+            <span class="mono text-muted" style="font-size:10.5px;">${esc(it.event_class)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--ink-2);line-height:1.45;">${esc(it.reason)}</div>
+        </td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="3" class="text-muted" style="text-align:center;padding:24px;">当前筛选条件下暂无匹配公告记录</td></tr>`;
+  }
+
+  function renderModelsAndFactors(snap) {
+    const m = snap.models || {};
+    const mb = m.mainboard_model || {};
+    const b20 = m.board20cm_model || {};
+    $("factorCountBadge").textContent = `全部 ${m.total_factors || 36} 个有效因子 (0隐藏)`;
+
+    $("modelCardsGrid").innerHTML = `
+      <div class="board-card live" style="padding:14px 16px;">
+        <div class="board-top">
+          <span class="board-name" style="font-size:14.5px;">主板核心双树模型 (${m.mb_max_slots ?? 10} 席主力)</span>
+          <span class="badge badge-accent">${m.total_factors || 36} 因子 · 实盘运行中</span>
+        </div>
+        <div class="mono" style="font-size:12px;color:var(--accent);">${esc(mb.winner_id)} + ${esc(mb.lgbm_winner_id)}</div>
+        <div style="font-size:12.5px;color:var(--ink-2);">${esc(mb.formula)}</div>
+        <div class="kpi-sub mono">
+          <span>训练截止: <b>${esc(mb.trained_through)}</b></span> ·
+          <span>决策树分裂: <b>${((mb.sym_splits||0)+(mb.lgb_splits||0)).toLocaleString()}</b> 节点</span> ·
+          <span>实时覆盖 <b>${(m.mainboard_eligible_count || 0).toLocaleString()}</b> 只股票</span>
+        </div>
+      </div>
+      <div class="board-card live" style="padding:14px 16px;border-color:color-mix(in srgb,var(--purple) 35%,transparent);">
+        <div class="board-top">
+          <span class="board-name" style="font-size:14.5px;">创业板 + 科创板 20cm Clean-1.195 双树模型 (${m.cn_max_slots ?? 1}创+${m.st_max_slots ?? 1}科)</span>
+          <span class="badge badge-purple">${m.total_factors || 36} 因子 · Clean-1.195 实盘</span>
+        </div>
+        <div class="mono" style="font-size:12px;color:var(--purple);">${esc(b20.winner_id)} + ${esc(b20.lgbm_winner_id)}</div>
+        <div style="font-size:12.5px;color:var(--ink-2);">${esc(b20.formula)}</div>
+        <div class="kpi-sub mono">
+          <span>训练截止: <b>${esc(b20.trained_through)}</b></span> ·
+          <span>决策树分裂: <b>${((b20.sym_splits||0)+(b20.lgb_splits||0)).toLocaleString()}</b> 节点</span> ·
+          <span>实时覆盖 <b>${(m.b20_eligible_count || 0).toLocaleString()}</b> 只 (创${m.cn_eligible_count || 0}+科${m.st_eligible_count || 0})</span>
+        </div>
+      </div>
+    `;
+
+    // Category filters
+    const cats = ["全部", ...Object.keys(m.category_counts || {})];
+    $("factorCatFilters").innerHTML = cats.map((c) => {
+      const cnt = c === "全部" ? m.total_factors : m.category_counts[c];
+      return `<button class="tab-btn ${state.activeFactorCat === c ? "active" : ""}" style="padding:5px 10px;font-size:12px;" data-fcat="${esc(c)}">${esc(c)} (${cnt})</button>`;
+    }).join("");
+    $("factorCatFilters").querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.activeFactorCat = b.dataset.fcat;
+        renderModelsAndFactors(state.snap);
+      });
+    });
+
+    let rows = [...(m.factors || [])];
+    if (state.activeFactorCat !== "全部") {
+      rows = rows.filter((f) => f.category === state.activeFactorCat);
+    }
+    if (state.factorSort === "mb_desc") rows.sort((a, b) => b.mb_weight_pct - a.mb_weight_pct);
+    else if (state.factorSort === "b20_desc") rows.sort((a, b) => b.b20_weight_pct - a.b20_weight_pct);
+    else rows.sort((a, b) => a.idx - b.idx);
+
+    const maxMb = Math.max(1, ...(m.factors || []).map((f) => f.mb_weight_pct));
+    const max20 = Math.max(1, ...(m.factors || []).map((f) => f.b20_weight_pct));
+
+    $("factorsTbody").innerHTML = rows.map((f) => `
+      <tr>
+        <td class="mono text-muted" style="font-weight:700;">${f.idx}</td>
+        <td>
+          <div class="stock-name" style="font-size:12.5px;">${esc(f.name_cn)}</div>
+          <div class="mono text-muted" style="font-size:11px;">${esc(f.code)}</div>
+        </td>
+        <td><span class="badge badge-muted">${esc(f.category)}</span></td>
+        <td style="font-size:12px;color:var(--ink-2);max-width:340px;">${esc(f.desc)}</td>
+        <td class="fbar-cell">
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;">
+            <b class="mono">${f.mb_weight_pct.toFixed(2)}%</b>
+            <span class="mono text-muted">#${f.mb_imp_rank}</span>
+          </div>
+          <div class="fbar-bg"><div class="fbar-fill-mb" style="width:${(f.mb_weight_pct / maxMb * 100).toFixed(1)}%;"></div></div>
+        </td>
+        <td class="fbar-cell">
+          <div style="display:flex;justify-content:space-between;font-size:11.5px;">
+            <b class="mono">${f.b20_weight_pct.toFixed(2)}%</b>
+            <span class="mono text-muted">#${f.b20_imp_rank}</span>
+          </div>
+          <div class="fbar-bg"><div class="fbar-fill-20" style="width:${(f.b20_weight_pct / max20 * 100).toFixed(1)}%;"></div></div>
+        </td>
+      </tr>
+    `).join("");
+
+    // Backtest evidence table
+    $("backtestTbody").innerHTML = (snap.backtest_evidence || []).map((bt) => `
+      <tr class="${bt.is_live ? "row-live" : ""}">
+        <td style="font-weight:${bt.is_live ? "700" : "500"};">
+          ${bt.is_live ? `<span class="badge badge-accent" style="margin-right:6px;">当前实盘</span>` : ""}
+          ${esc(bt.label)}
+        </td>
+        <td class="num-col mono ${dirClass(bt.ret_pct)}" style="font-weight:700;">${fmtPct(bt.ret_pct)}</td>
+        <td class="num-col mono" style="font-weight:600;">${bt.sharpe.toFixed(3)}</td>
+        <td class="num-col mono text-down">${fmtPct(bt.max_dd_pct)}</td>
+        <td class="num-col mono ${dirClass(bt.bear_pct)}">${fmtPct(bt.bear_pct)}</td>
+        <td class="num-col mono ${dirClass(bt.jitter_med_pct)}">${fmtPct(bt.jitter_med_pct)}</td>
+        <td class="num-col mono">${esc(bt.jitter_wins)}</td>
+        <td class="num-col mono">${bt.trades}</td>
+        <td style="font-size:12px;color:var(--ink-2);">${esc(bt.verdict)}</td>
+      </tr>
+    `).join("");
+  }
+
+  function renderSystemAndLogs(snap) {
+    const sys = snap.system || {};
+    const ag = sys.agents || {};
+    const errB = sys.stderr_bytes ?? 0;
+    $("stderrBadge").textContent = `stderr: ${errB} B`;
+    $("stderrBadge").className = `badge ${errB === 0 ? "badge-down" : "badge-up"}`;
+    $("sysCheckedAt").textContent = `状态检查 ${sys.checked_at || "--"}`;
+
+    $("agentsGrid").innerHTML = Object.entries(ag).map(([k, v]) => {
+      const ok = v.running || v.status === "scheduled_ok";
+      const pill = v.running
+        ? `<span class="badge badge-down">运行中 PID ${v.pid}</span>`
+        : (v.status === "scheduled_ok" ? `<span class="badge badge-ok">定时就绪 (exit 0)</span>` : `<span class="badge badge-warn">${esc(v.status)}</span>`);
+      return `<div class="rule-mini">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <span class="rule-mini-title">${esc(v.label)}</span>
+          ${pill}
+        </div>
+        <div class="mono text-muted" style="font-size:11px;">${esc(k)}</div>
+      </div>`;
+    }).join("");
+
+    // Journal
+    const jr = snap.trade_journal || [];
+    $("journalTbody").innerHTML = jr.length ? jr.map((j) => `
+      <tr>
+        <td class="mono" style="font-size:11.5px;white-space:nowrap;">${esc((j.exit_time || j.date || "").replace("T", " "))}</td>
+        <td><b>${esc(j.name)}</b> <span class="mono text-muted">${esc(j.code || j.symbol)}</span></td>
+        <td class="num-col mono">${Number(j.entry_px || 0).toFixed(2)} → ${Number(j.exit_px || 0).toFixed(2)}</td>
+        <td class="num-col mono ${dirClass(j.net_pnl_yuan)}" style="font-weight:700;">${fmtMoney(j.net_pnl_yuan, true)} (${fmtPct(j.net_pct)})</td>
+        <td style="font-size:11.5px;color:var(--ink-2);">${esc(j.exit_reason || j.exit_type)}</td>
+      </tr>
+    `).join("") : `<tr><td colspan="5" class="text-muted" style="text-align:center;padding:16px;">暂无历史平仓记录</td></tr>`;
+
+    // Gate history
+    $("gateHistoryWrap").innerHTML = (snap.risk?.gate_history || []).map((g) => `
+      <span class="badge ${g.passed ? "badge-down" : "badge-up"}">
+        ${esc(g.date)} ${g.passed ? "PASS" : "FAIL"} · 事故 ${g.incidents} · 滑点/缓冲 ${g.shortfall_bps != null ? g.shortfall_bps + "bps" : "--"}
+      </span>
+    `).join("");
+
+    $("lastHeartbeatBox").textContent = sys.last_phase_line || sys.last_heartbeat || "等待日志心跳...";
+    $("logsBox").innerHTML = (sys.recent_logs || []).map((l) => {
+      const cls = l.includes("SYNC_OK") || l.includes("DAEMON_WARMUP") || l.includes("passed\": true")
+        ? "log-line ok"
+        : (l.includes("IDLE_OUTSIDE_MARKET") || l.includes("AUTOTRADER_STARTED") ? "log-line hl" : "log-line");
+      return `<div class="${cls}">${esc(l)}</div>`;
+    }).join("");
+  }
+
+  function renderMarginAlerts(snap) {
+    const ma = snap.margin_alert || {};
+    const sum = ma.summary || {};
+    const alerts = ma.alerts || [];
+    const items = ma.items || [];
+    const overall = (ma.overall_level || "GREEN").toUpperCase();
+    const thr = ma.thresholds || { daily_pct: 5, cum5d_pct: 5, near_pct: 4 };
+
+    // Topbar badge counter
+    const totalAlerts = Number(sum.red_count || 0) + Number(sum.yellow_count || 0);
+    const navBadge = $("navMarginBadge");
+    const navLink = $("navMarginLink");
+    if (navBadge && navLink) {
+      if (totalAlerts > 0) {
+        navBadge.textContent = String(totalAlerts);
+        navBadge.style.display = "inline-flex";
+        navLink.classList.add("nav-margin-hot");
+      } else {
+        navBadge.style.display = "none";
+        navLink.classList.remove("nav-margin-hot");
+      }
+    }
+
+    // TOP VIVID RED BANNER
+    const banner = $("marginTopBanner");
+    if (banner) {
+      const lvlCls = overall === "RED" ? "level-red" : (overall === "YELLOW" ? "level-yellow" : "level-green");
+      banner.className = `margin-top-banner ${lvlCls}`;
+      const kickerText = overall === "RED"
+        ? `🚨 两融 ±${thr.daily_pct}% 红灯强警示`
+        : (overall === "YELLOW" ? `⚠️ 两融临近 ±${thr.daily_pct}% 警戒` : `🟢 两融 ±${thr.daily_pct}% 全线平稳`);
+
+      const chipsHtml = alerts.length > 0 ? `<div class="margin-chip-row">` + alerts.map((a) => {
+        const isHold = a.group === "023持仓";
+        const metricTxt = a.alert_severity === "RED_1D"
+          ? `单日 ${fmtPct(a.chg_1d_pct)}`
+          : (a.alert_severity === "RED_5D"
+              ? `5日 ${fmtPct(a.chg_5d_pct)} (单日 ${fmtPct(a.chg_1d_pct, true, 1)})`
+              : `单日 ${fmtPct(a.chg_1d_pct)} 临近线`);
+        const dirArrow = a.alert_direction === "SURGE" ? "杠杆激增 ↑" : (a.alert_direction === "DROP" ? "融资撤出 ↓" : "");
+        return `<a href="#sec-margin" class="margin-chip ${isHold ? "is-holding" : ""}" title="${esc(a.alert_reason)}">
+          <span class="margin-chip-grp">${esc(a.group)}</span>
+          <b>${esc(a.name)}</b>
+          <span class="mono" style="opacity:0.85;font-size:11px;">${esc(a.code)}</span>
+          <span class="margin-chip-metric mono">${esc(metricTxt)}</span>
+          <span style="font-size:11px;font-weight:700;">${esc(dirArrow)}</span>
+        </a>`;
+      }).join("") + `</div>` : "";
+
+      banner.innerHTML = `
+        <div class="margin-banner-head">
+          <div class="margin-banner-title-wrap">
+            <span class="siren-dot"></span>
+            <span class="margin-banner-kicker">${esc(kickerText)}</span>
+            <div class="margin-banner-headline">${esc(ma.headline || "正在加载两融 ±5% 扫描结果...")}</div>
+          </div>
+          <div class="margin-banner-actions">
+            <span class="mono" style="font-size:11.5px;opacity:0.9;white-space:nowrap;">
+              披露日 ${esc(ma.latest_data_date || "--")} · 持仓警 ${sum.holdings_alert_count || 0} / 观察警 ${sum.watch_alert_count || 0} · 零干扰下单
+            </span>
+            <a href="#sec-margin" class="margin-jump-btn">查看全部 ${sum.total_scanned || items.length} 只明细 ↓</a>
+          </div>
+        </div>
+        ${chipsHtml}
+      `;
+    }
+
+    // Section #sec-margin Header & Summary Bar
+    if ($("marginDateBadge")) {
+      $("marginDateBadge").textContent = `最新两融披露: ${ma.latest_data_date || "--"} · 阈值 ±${thr.daily_pct}%`;
+      $("marginDateBadge").className = `badge ${overall === "RED" ? "badge-up" : (overall === "YELLOW" ? "badge-warn" : "badge-down")}`;
+    }
+
+    if ($("marginSummaryBar")) {
+      $("marginSummaryBar").innerHTML = `
+        <div class="margin-stat-box ${Number(sum.red_count || 0) > 0 ? "hot-red" : ""}">
+          <div class="margin-stat-label">🔴 破 ±5% 红灯总数</div>
+          <div class="margin-stat-val mono ${Number(sum.red_count || 0) > 0 ? "text-up" : ""}">${sum.red_count || 0} 只</div>
+          <div class="margin-stat-sub">单日破线 ${sum.red_1d_count || 0} · 5日破线 ${sum.red_5d_count || 0}</div>
+        </div>
+        <div class="margin-stat-box ${Number(sum.holdings_alert_count || 0) > 0 ? "hot-red" : ""}">
+          <div class="margin-stat-label">023 实盘持仓警示</div>
+          <div class="margin-stat-val mono ${Number(sum.holdings_alert_count || 0) > 0 ? "text-up" : "text-down"}">${sum.holdings_alert_count || 0} / ${sum.holdings_total || 0}</div>
+          <div class="margin-stat-sub">红灯 ${sum.holdings_red || 0} · 黄灯临近 ${sum.holdings_yellow || 0}</div>
+        </div>
+        <div class="margin-stat-box ${Number(sum.yellow_count || 0) > 0 ? "hot-warn" : ""}">
+          <div class="margin-stat-label">🟡 临近 ±4% 警戒</div>
+          <div class="margin-stat-val mono" style="color:var(--warn);">${sum.yellow_count || 0} 只</div>
+          <div class="margin-stat-sub">单日变动 4%~5% 提前预警</div>
+        </div>
+        <div class="margin-stat-box">
+          <div class="margin-stat-label">🟢 两融平稳安全</div>
+          <div class="margin-stat-val mono text-down">${sum.green_count || 0} 只</div>
+          <div class="margin-stat-sub">单日与5日均在 ±5% 以内</div>
+        </div>
+        <div class="margin-stat-box">
+          <div class="margin-stat-label">⚪ 非两融标的</div>
+          <div class="margin-stat-val mono text-muted">${sum.non_margin_count || 0} 只</div>
+          <div class="margin-stat-sub">无融资盘杠杆扰动</div>
+        </div>
+        <div class="margin-stat-box">
+          <div class="margin-stat-label">监控池覆盖总数</div>
+          <div class="margin-stat-val mono">${sum.total_scanned || 0} 只</div>
+          <div class="margin-stat-sub">两融标的 ${sum.margin_eligible_count || 0} 只</div>
+        </div>
+      `;
+    }
+
+    // Filter tabs
+    const fTabs = [
+      { k: "all", label: `全部 (${items.length})` },
+      { k: "alerts", label: `仅看警示 (${alerts.length})` },
+      { k: "023持仓", label: `023持仓 (${items.filter((x) => x.group === "023持仓").length})` },
+      { k: "watch", label: `精选与自选 (${items.filter((x) => x.group === "精选观察" || x.group === "爸爸自选").length})` },
+      { k: "拟买前排", label: `拟买前排 (${items.filter((x) => x.group === "拟买前排").length})` },
+    ];
+    if ($("marginFilterTabs")) {
+      $("marginFilterTabs").innerHTML = fTabs.map((t) =>
+        `<button class="tab-btn ${state.activeMarginFilter === t.k ? "active" : ""}" data-mf="${esc(t.k)}">${esc(t.label)}</button>`
+      ).join("");
+      $("marginFilterTabs").querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeMarginFilter = btn.dataset.mf;
+          renderMarginAlerts(state.snap);
+        });
+      });
+    }
+
+    let filtered = items;
+    if (state.activeMarginFilter === "alerts") {
+      filtered = items.filter((x) => x.is_alert);
+    } else if (state.activeMarginFilter === "watch") {
+      filtered = items.filter((x) => x.group === "精选观察" || x.group === "爸爸自选");
+    } else if (state.activeMarginFilter !== "all") {
+      filtered = items.filter((x) => x.group === state.activeMarginFilter);
+    }
+
+    if ($("marginTbody")) {
+      $("marginTbody").innerHTML = filtered.length ? filtered.map((r) => {
+        const rowCls = r.alert_level === "RED" ? "margin-row-red" : (r.alert_level === "YELLOW" ? "margin-row-yellow" : "");
+        let lvlBadge = `<span class="badge badge-muted">非两融</span>`;
+        if (r.alert_level === "RED") {
+          lvlBadge = `<span class="margin-badge-hot">${esc(r.alert_badge)}</span>`;
+        } else if (r.alert_level === "YELLOW") {
+          lvlBadge = `<span class="margin-badge-near">${esc(r.alert_badge)}</span>`;
+        } else if (r.alert_level === "GREEN") {
+          lvlBadge = `<span class="badge badge-down">🟢 平稳安全</span>`;
+        } else if (r.alert_level === "ERROR") {
+          lvlBadge = `<span class="badge badge-warn">接口暂异常</span>`;
+        }
+
+        const grpCls = r.group === "023持仓" ? "badge-accent" : (r.group === "拟买前排" ? "badge-purple" : "badge-muted");
+        const c1Cls = r.chg_1d_pct != null && Math.abs(r.chg_1d_pct) >= thr.daily_pct ? "text-up" : dirClass(r.chg_1d_pct);
+        const c5Cls = r.chg_5d_pct != null && Math.abs(r.chg_5d_pct) >= thr.cum5d_pct ? "text-up" : dirClass(r.chg_5d_pct);
+
+        const sparkHtml = (r.recent_daily || []).length
+          ? `<div class="margin-spark-row">` + r.recent_daily.map((d) => {
+              const cls = Math.abs(d.chg_pct) >= thr.daily_pct ? "breach" : (d.chg_pct > 0 ? "pos" : (d.chg_pct < 0 ? "neg" : ""));
+              return `<span class="margin-day-pill mono ${cls}">${esc(d.short_date)} ${d.chg_pct > 0 ? "+" : ""}${d.chg_pct.toFixed(1)}%</span>`;
+            }).join("") + `</div>`
+          : `<span class="text-muted" style="font-size:11.5px;">—</span>`;
+
+        return `<tr class="${rowCls}">
+          <td>${lvlBadge}</td>
+          <td>
+            <div class="stock-cell">
+              <div class="stock-name">${esc(r.name)} <span class="badge ${grpCls}">${esc(r.group)}</span></div>
+              <div class="stock-meta"><span class="mono">${esc(r.code)}</span>${r.note ? ` · ${esc(r.note)}` : ""}</div>
+            </div>
+          </td>
+          <td class="num-col mono ${c1Cls}" style="font-weight:800;font-size:13.5px;">${r.chg_1d_pct != null ? fmtPct(r.chg_1d_pct) : "--"}</td>
+          <td class="num-col mono ${c5Cls}" style="font-weight:800;font-size:13.5px;">${r.chg_5d_pct != null ? fmtPct(r.chg_5d_pct) : "--"}</td>
+          <td class="num-col">
+            <div class="mono" style="font-weight:700;">${r.rzye_yi != null ? r.rzye_yi.toFixed(2) + " 亿" : "--"}</div>
+            <div class="mono text-muted" style="font-size:11px;">${r.rzye_pct_float != null ? "占流通 " + r.rzye_pct_float.toFixed(2) + "%" : ""}</div>
+          </td>
+          <td class="num-col mono ${dirClass(r.rzjme_wan)}" style="font-weight:700;">${r.rzjme_wan != null ? (r.rzjme_wan > 0 ? "+" : "") + r.rzjme_wan.toFixed(0) + " 万" : "--"}</td>
+          <td>${sparkHtml}</td>
+          <td style="max-width:280px;font-size:12px;color:var(--ink-2);line-height:1.45;">${esc(r.alert_reason)}</td>
+        </tr>`;
+      }).join("") : `<tr><td colspan="8" class="text-muted" style="text-align:center;padding:18px;">该筛选下暂无标的</td></tr>`;
+    }
+
+    if ($("marginFootNote")) {
+      const notif = ma.notification || {};
+      const notifTxt = notif.sent ? `桌面醒目提醒已推送 (${notif.title || "OK"})` : `桌面提醒去重状态: ${notif.reason || "就绪"}`;
+      $("marginFootNote").innerHTML = `
+        <span>${esc(ma.schedule_desc || "")}</span>
+        <span class="mono">扫描时间: ${esc((ma.generated_at || "").replace("T", " "))} · ${esc(notifTxt)}</span>
+      `;
+    }
+  }
+
+  function renderPipelineLayers(snap) {
+    const flowEl = $("pipelineFlowStrip");
+    const gridEl = $("pipelineLayersGrid");
+    const badgeEl = $("pipelineSummaryBadge");
+    if (!flowEl || !gridEl) return;
+
+    const layers = snap.pipeline_layers || [];
+    if (!layers.length) {
+      flowEl.innerHTML = `<span class="text-muted">正在加载 6 层全链路状态...</span>`;
+      gridEl.innerHTML = "";
+      return;
+    }
+
+    const warnCnt = layers.filter((l) => l.status !== "ok").length;
+    if (badgeEl) {
+      badgeEl.className = `badge ${warnCnt > 0 ? "badge-warn" : "badge-down"}`;
+      badgeEl.textContent = warnCnt > 0 ? `6 层在线 · ${warnCnt} 层需关注/优化` : "6 层全链路健康运转";
+    }
+
+    flowEl.innerHTML = layers.map((ly, idx) => {
+      const stCls = ly.status === "ok" ? "status-ok" : "status-warn";
+      const dotCls = ly.status === "ok" ? "ok" : "warn";
+      const arrow = idx < layers.length - 1 ? `<span class="pipe-flow-arrow">→</span>` : "";
+      return `
+        <button type="button" class="pipe-flow-node ${stCls}" data-pipe-id="${esc(ly.id)}">
+          <span class="pipe-flow-dot ${dotCls}"></span>
+          <span>${esc(ly.title)}</span>
+          <span class="badge ${ly.status === "ok" ? "badge-down" : "badge-warn"}" style="font-size:10px;padding:1px 5px;">${esc(ly.status_label || "")}</span>
+        </button>${arrow}`;
+    }).join("");
+
+    gridEl.innerHTML = layers.map((ly) => {
+      const stCls = ly.status === "ok" ? "status-ok" : "status-warn";
+      const hiCls = state.highlightedPipeLayer === ly.id ? "highlight" : "";
+      const subs = (ly.submodules || []).map((sm) => {
+        const smSt = sm.status === "ok" ? "ok" : "warn";
+        return `
+          <div class="pipe-sub-item status-${smSt}">
+            <div class="pipe-sub-top">
+              <span class="pipe-sub-name"><span class="pipe-flow-dot ${smSt}"></span>${esc(sm.name)}</span>
+              <span class="pipe-sub-pill">${esc(sm.pill || "")}</span>
+            </div>
+            <div class="pipe-sub-summary">${esc(sm.summary || "")}</div>
+          </div>`;
+      }).join("");
+      return `
+        <div id="pipe-card-${esc(ly.id)}" class="pipe-layer-box ${stCls} ${hiCls}">
+          <div class="pipe-layer-head">
+            <div>
+              <div class="pipe-layer-title">${esc(ly.title)}</div>
+              <div class="pipe-layer-sub">${esc(ly.subtitle || "")}</div>
+            </div>
+            <span class="badge ${ly.status === "ok" ? "badge-down" : "badge-warn"}">${esc(ly.status_label || "")}</span>
+          </div>
+          <div class="pipe-layer-oneliner">${esc(ly.one_liner || "")}</div>
+          <div class="pipe-sub-list">${subs}</div>
+        </div>`;
+    }).join("");
+
+    flowEl.querySelectorAll(".pipe-flow-node").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const pid = btn.getAttribute("data-pipe-id");
+        state.highlightedPipeLayer = pid;
+        gridEl.querySelectorAll(".pipe-layer-box").forEach((b) => b.classList.remove("highlight"));
+        const target = document.getElementById(`pipe-card-${pid}`);
+        if (target) {
+          target.classList.add("highlight");
+          target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    });
+  }
+
+  function renderAll(snap) {
+    state.snap = snap;
+    renderIndicesAndHealth(snap);
+    renderMarginAlerts(snap);
+    renderHeroAndKPI(snap);
+    renderPipelineLayers(snap);
+    renderBoardsOverview(snap);
+    renderEquityCurveAndRisk(snap);
+    renderHoldings(snap);
+    renderBuyQueues(snap);
+    renderNews(snap);
+    renderModelsAndFactors(snap);
+    renderSystemAndLogs(snap);
+  }
+
+  async function fetchSnapshot() {
+    try {
+      const url = IS_LOCAL ? "/api/snapshot" : `./data/snapshot.json?t=${Date.now()}`;
+      const resp = await fetch(url, { cache: "no-store" });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      renderAll(data);
+    } catch (err) {
+      $("nowDoingText").textContent = `数据拉取暂遇波动（${err.message}），稍后自动重试...`;
+    }
+  }
+
+  function startLoop() {
+    if (state.timerId) clearInterval(state.timerId);
+    state.timerId = setInterval(() => {
+      if (state.autoRefresh) fetchSnapshot();
+    }, REFRESH_MS);
+  }
+
+  // Adapt labels cleanly when running on public GitHub Pages family board
+  if (!IS_LOCAL) {
+    const subEl = $("brandSubText");
+    if (subEl) subEl.textContent = "023 独控 · 四板块全自动 · 家庭手机公网同步（纯只读）";
+    const rtEl = $("autoRefreshText");
+    if (rtEl) rtEl.textContent = "30秒云端同步";
+  }
+
+  // Event bindings
+  $("refreshNowBtn").addEventListener("click", () => fetchSnapshot());
+  $("autoRefreshBtn").addEventListener("click", () => {
+    state.autoRefresh = !state.autoRefresh;
+    $("autoRefreshBtn").classList.toggle("active", state.autoRefresh);
+    $("pulseDot").classList.toggle("paused", !state.autoRefresh);
+    $("autoRefreshText").textContent = state.autoRefresh ? (IS_LOCAL ? "5秒实时刷新" : "30秒云端同步") : "已暂停刷新";
+  });
+
+  // Theme toggle
+  const savedTheme = localStorage.getItem("oq_dash_theme") || "light";
+  if (savedTheme === "dark") {
+    document.documentElement.setAttribute("data-theme", "dark");
+    $("themeToggleBtn").textContent = "浅色模式";
+  }
+  $("themeToggleBtn").addEventListener("click", () => {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    if (isDark) {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.setItem("oq_dash_theme", "light");
+      $("themeToggleBtn").textContent = "深色模式";
+    } else {
+      document.documentElement.setAttribute("data-theme", "dark");
+      localStorage.setItem("oq_dash_theme", "dark");
+      $("themeToggleBtn").textContent = "浅色模式";
+    }
+  });
+
+  $("newsSearchInput").addEventListener("input", (e) => {
+    state.newsSearch = e.target.value.trim();
+    renderNewsTableOnly();
+  });
+  $("factorSortSelect").addEventListener("change", (e) => {
+    state.factorSort = e.target.value;
+    renderModelsAndFactors(state.snap);
+  });
+
+  // Active nav link highlight on scroll
+  const navLinks = [...document.querySelectorAll(".nav-links a")];
+  navLinks.forEach((a) => {
+    a.addEventListener("click", () => {
+      navLinks.forEach((x) => x.classList.remove("active"));
+      a.classList.add("active");
+    });
+  });
+
+  fetchSnapshot();
+  startLoop();
+})();

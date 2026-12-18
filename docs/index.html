@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>OrientQuant v7.7 全链路实时透明监控台</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">OQ</div>
+        <div>
+          <div class="brand-title">
+            OrientQuant v7.7 监控台
+            <span id="phaseBadge" class="badge badge-ok">加载中...</span>
+          </div>
+          <div id="brandSubText" class="brand-sub">023 独控 · 方案B四板块全自动 · 纯只读 (127.0.0.1)</div>
+        </div>
+      </div>
+
+      <nav class="nav-links" aria-label="板块导航">
+        <a href="#sec-margin" id="navMarginLink" class="nav-margin-link">两融±5%<span id="navMarginBadge" class="nav-alert-pill" style="display:none;">0</span></a>
+        <a href="#sec-pipeline">6层全链路</a>
+        <a href="#sec-overview" class="active">总览风控</a>
+        <a href="#sec-holdings">持仓与卖出</a>
+        <a href="#sec-buys">四板块买什么</a>
+        <a href="#sec-news">新闻监控</a>
+        <a href="#sec-models">模型36因子</a>
+        <a href="#sec-system">接口日志</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <button id="autoRefreshBtn" class="btn active" title="开启/暂停每5秒实时自动刷新">
+          <span id="pulseDot" class="pulse-dot"></span>
+          <span id="autoRefreshText">5秒实时刷新</span>
+        </button>
+        <button id="refreshNowBtn" class="btn">立即刷新</button>
+        <button id="themeToggleBtn" class="btn">深色模式</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Live Market Ticker & Interface Health Sub-Strip -->
+  <div class="substrip">
+    <div class="substrip-inner">
+      <div id="indicesStrip" class="idx-strip">
+        <span class="text-muted">正在拉取实时行情...</span>
+      </div>
+      <div id="healthStrip" class="health-pills">
+        <span class="badge badge-muted">检查服务中...</span>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- TOP PRIORITY: Vivid Red Margin Financing (±5%) Alert Strip -->
+    <section id="marginTopBanner" class="margin-top-banner level-green" aria-label="两融 ±5% 异动红灯警示条" aria-live="polite"></section>
+
+    <!-- Hero Plain-Chinese Live Narration -->
+    <section class="hero-card" aria-label="系统当前动态">
+      <div class="hero-col">
+        <div class="hero-kicker">
+          <span>此刻系统正在做什么</span>
+          <span id="strategyBadge" class="badge badge-accent">v7.7 方案B</span>
+          <span id="lastUpdateText" class="mono text-muted" style="font-size:11.5px;font-weight:500;">--:--:--</span>
+        </div>
+        <div id="nowDoingText" class="hero-text">正在读取最新实时状态与模型决策链路...</div>
+      </div>
+      <div class="hero-next">
+        <div class="hero-next-title">下一个自动触发动作（零黑盒预告）</div>
+        <div id="nextActionText" class="hero-next-body">加载中...</div>
+      </div>
+    </section>
+
+    <!-- NEW: 6-Layer Full-Pipeline Transparent Architecture Observatory -->
+    <section id="sec-pipeline" class="card pipeline-card" aria-label="6层量化全链路监控">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">全量 6 层量化链路透视图（索引数据 → 因子 → 打分 → 选股 → 交易 → 执行）</div>
+          <div class="card-desc">每个子模块一句大白话 + 实时参数与状态灯：哪一层出问题或有新优化，一眼定位、绝不黑盒</div>
+        </div>
+        <span id="pipelineSummaryBadge" class="badge badge-accent">6 层全链路实时同步</span>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div id="pipelineFlowStrip" class="pipeline-flow-strip"></div>
+        <div id="pipelineLayersGrid" class="pipeline-layers-grid"></div>
+      </div>
+    </section>
+
+    <!-- Section 1: KPI Overview + Equity Curve + Risk Guardrails -->
+    <section id="sec-overview" style="display:flex;flex-direction:column;gap:14px;">
+      <div id="kpiGrid" class="kpi-grid"></div>
+
+      <!-- 4+1 Boards Live Scorecard -->
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-title">五大板块全景监控（4 板块全自动实盘 + 1 板块只读影子雷达）</div>
+            <div class="card-desc">主板行业优先权第一，创业板与科创板作为 Clean-1.195 高弹性卫星仓，熊市自动切入避险 ETF</div>
+          </div>
+          <span id="nextTdPill" class="badge badge-accent">下个交易日: --</span>
+        </div>
+        <div class="card-body">
+          <div id="boardsGrid" class="grid-5"></div>
+        </div>
+      </div>
+
+      <!-- Equity Curve + Risk Guardrails & Sector Exposure -->
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-wrap">
+              <div class="card-title">可交易净值走势 &amp; 仓位资金结构</div>
+              <div class="card-desc">自 2026-12-14 实盘接管起（已严格剥离永久纪念仓，红涨绿跌）</div>
+            </div>
+            <span id="cumBadge" class="badge badge-up">--</span>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+            <div id="equityChart" class="chart-wrap"></div>
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
+                <span style="font-weight:600;">当前资金分配比例</span>
+                <span id="allocSummaryText" class="mono text-muted">--</span>
+              </div>
+              <div id="allocBar" class="stack-bar"></div>
+              <div id="allocLegend" class="legend-row"></div>
+            </div>
+            <div id="memorialBox" class="memorial-box"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title-wrap">
+              <div class="card-title">风控红线安全仪表盘 &amp; 行业名额监控</div>
+              <div class="card-desc">Opus 5.5 联合审计落地：日内软硬双刹、峰值回撤自动降权、同行业 ≤2 只封顶</div>
+            </div>
+            <span id="riskStatusBadge" class="badge badge-down">全部正常</span>
+          </div>
+          <div class="card-body" style="display:flex;flex-direction:column;gap:16px;">
+            <div id="riskMeters" class="meter-list"></div>
+            <div>
+              <div style="font-size:12.5px;font-weight:700;margin-bottom:2px;">行业集中度实时占用（同行业上限 2 只，满额后新买自动跳过）</div>
+              <div id="sectorPills" class="sector-wrap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2: Current Holdings & Exact Sell Priority / Trigger Radar -->
+    <section id="sec-holdings" class="card">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">当前持仓 &amp;「何时自动卖出」全透明监控（按卖出紧迫度排序）</div>
+          <div class="card-desc">排名越靠前越接近自动卖出；每只股票实时显示今日模型排名、距 D1 后10% 红线缓冲、距止损线缓冲与 15 日换仓倒计时</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span id="holdingsCountBadge" class="badge badge-accent">11 仓</span>
+          <span id="regimePill" class="badge badge-ok">大盘正常</span>
+        </div>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div id="sellRulesGrid" class="grid-6"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>卖出顺序</th>
+                <th>股票 / 板块 / 行业</th>
+                <th class="num-col">持仓 / 市值 / 占比</th>
+                <th class="num-col">成本 / 现价</th>
+                <th class="num-col">今日涨跌</th>
+                <th class="num-col">累计盈亏</th>
+                <th>模型排名 &amp; D1 尾部红线</th>
+                <th class="num-col">持有 / 换仓倒计时</th>
+                <th>最近卖出触发条件（人话解读）</th>
+                <th>新闻</th>
+              </tr>
+            </thead>
+            <tbody id="holdingsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 2B: Dedicated Margin Financing (±5%) Full Radar -->
+    <section id="sec-margin" class="card margin-radar-card">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">🚨 两融金额 ±5% 异动警示雷达（单日/5日破 ±5% 红灯强警 · 纯只读零干扰下单）</div>
+          <div class="card-desc">数据源：沪深交易所官方两融披露（每交易日 08:52 / 21:05 / 22:30 自动扫描 + 弹窗提醒）；严密盯防杠杆资金暴增接盘（≥+5%）或集中出逃砸盘（≤-5%）</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span id="marginDateBadge" class="badge badge-up">披露日: --</span>
+          <div id="marginFilterTabs" class="tabs"></div>
+        </div>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div id="marginSummaryBar" class="margin-summary-grid"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>警示等级</th>
+                <th>股票 / 分组</th>
+                <th class="num-col">单日融资变动</th>
+                <th class="num-col">近5日累计变动</th>
+                <th class="num-col">融资余额 / 占流通</th>
+                <th class="num-col">当日净买入</th>
+                <th>近5日逐日融资变动轨迹</th>
+                <th>风控警示解读</th>
+              </tr>
+            </thead>
+            <tbody id="marginTbody"></tbody>
+          </table>
+        </div>
+        <div id="marginFootNote" class="text-muted" style="font-size:11.5px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;"></div>
+      </div>
+    </section>
+
+    <!-- Section 3: 4-Board Buy Candidate Queues ("未来可能买进什么股") -->
+    <section id="sec-buys" class="card">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">「未来可能买进什么股」四大板块候选雷达 &amp; 严格买入排队顺序</div>
+          <div class="card-desc">实时展示所有候选标的的排序、双树模型分数、行业名额冲突、股价上限与新闻排雷状态，一眼看懂为什么买这只、跳过那只</div>
+        </div>
+        <div id="buyTabs" class="tabs"></div>
+      </div>
+      <div class="card-body">
+        <div id="buyGateBanner" class="gate-banner"></div>
+        <div id="buyPanelContent"></div>
+        <div id="dadWatchBox" style="margin-top:16px;"></div>
+      </div>
+    </section>
+
+    <!-- Section 4: News Factor Real-Time Monitor ("新闻到底在看什么") -->
+    <section id="sec-news" class="card">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">新闻因子实时监控中心（「新闻到底在看什么？」）</div>
+          <div class="card-desc">双大模型裁判（DeepSeek-v4.1-Flash + 混元 HY4-Flash）全 4+1 板块扫雷 · 只做 A 股买侧硬否决（防暴雷）+ Anti-TACO 嘴炮防骗影子记录</div>
+        </div>
+        <span id="newsMetaBadge" class="badge badge-ok">--</span>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div id="newsSummaryStrip" class="kpi-grid"></div>
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:7px;">5 级新闻媒体权威权重体系（官方权威最高权 · 小道消息最低权且严禁触发实盘买卖）</div>
+          <div id="authorityTiersGrid" class="grid-5"></div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">个股法定公告 &amp; 财经媒体实时监控流（带媒体权威分级与大模型判决）</div>
+            <div class="filter-bar">
+              <div id="newsBoardFilters" class="tabs"></div>
+              <input id="newsSearchInput" class="search-input" type="search" placeholder="搜索代码/名称/公告/理由..." />
+            </div>
+            <div class="table-wrap" style="max-height:480px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <table>
+                <thead>
+                  <tr>
+                    <th>标的 / 媒体权威权重</th>
+                    <th>公告或报道标题</th>
+                    <th>大模型判决 &amp; 理由</th>
+                  </tr>
+                </thead>
+                <tbody id="newsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-weight:700;font-size:13.5px;">权威官媒 / 部委政策 &amp; 7×24 实时要闻（按权威权重排序）</span>
+              <div id="wireTierFilters" class="tabs"></div>
+            </div>
+            <div id="authorityWiresList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto;"></div>
+            <div style="font-weight:700;font-size:13px;margin-top:2px;">Anti-TACO 嘴炮防骗预警 &amp; 隔夜全球宏观锚</div>
+            <div id="tacoWiresList" style="display:flex;flex-direction:column;gap:7px;"></div>
+            <div id="macroAnchorsGrid" class="anchor-grid"></div>
+            <div id="newsRuleNote" class="gate-banner" style="margin:0;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Models, Strategy Pipeline & ALL 36 Effective Factors -->
+    <section id="sec-models" class="card">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">量化模型全景、买卖决策链路 &amp;「全部 36 个有效因子」透明清单</div>
+          <div class="card-desc">不隐藏任何黑盒：展示主板与 20cm 双树模型全部 36 个实盘有效因子的真实决策树分裂权重（55% SymGBDT + 45% LGBM_Sym）与中文通俗含义</div>
+        </div>
+        <span id="factorCountBadge" class="badge badge-purple">共 36 个有效因子</span>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:18px;">
+        <!-- Two Active Production Models -->
+        <div id="modelCardsGrid" class="grid-2-eq"></div>
+
+        <!-- Visual Decision Pipeline -->
+        <div>
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">全链路量化执行流水线（从收盘更新到盘中下单 0.5 秒闭环）</div>
+          <div class="flow-row">
+            <div class="flow-step">
+              <div class="flow-num">1</div>
+              <div class="flow-title">15:18 盘后特征与打分</div>
+              <div class="flow-desc">自动拉取主板 1,708 股 + 20cm 750 股最新行情，计算全部 36 因子并跑双树模型生成次日排位</div>
+            </div>
+            <div class="flow-step">
+              <div class="flow-num">2</div>
+              <div class="flow-title">08:50 / 12:30 新闻排雷</div>
+              <div class="flow-desc">扫描全部持仓与 Top 候选公告，DeepSeek + HY4 双模型复核，遇重大利空触发买侧硬否决</div>
+            </div>
+            <div class="flow-step">
+              <div class="flow-num">3</div>
+              <div class="flow-title">09:22 盘前自动核账</div>
+              <div class="flow-desc">通过 orient-ax v5.5 核对券商真实持仓/现金/可用槽位，四层锁定永久纪念仓防误操作</div>
+            </div>
+            <div class="flow-step">
+              <div class="flow-num">4</div>
+              <div class="flow-title">09:30~14:57 实时卖出</div>
+              <div class="flow-desc">每 0.5 秒检查硬止损、D1 后10%弱势快出、炸板回撤 ≥4%、15日换仓与大盘 RISK_OFF</div>
+            </div>
+            <div class="flow-step">
+              <div class="flow-num">5</div>
+              <div class="flow-title">09:50~14:25 顺位买入</div>
+              <div class="flow-desc">主板行业优先 → 创业/科创卫星补齐；校验开盘涨幅、盘口点差、行业上限与新闻 0 否决后自动下单</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ALL 36 Factors Complete Table -->
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+            <div style="font-weight:700;font-size:14px;">全部 36 个实盘有效因子明细（100% 全量展示，按真实模型分裂次数加权）</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <div id="factorCatFilters" class="tabs"></div>
+              <select id="factorSortSelect" class="btn" aria-label="因子排序方式">
+                <option value="mb_desc">按主板模型权重排序</option>
+                <option value="b20_desc">按 20cm 模型权重排序</option>
+                <option value="idx_asc">按因子默认编号 (1~36)</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>中文因子名 / 英文代号</th>
+                  <th>所属维度</th>
+                  <th>通俗作用（人话解释）</th>
+                  <th>主板模型真实权重</th>
+                  <th>创业/科创 20cm 真实权重</th>
+                </tr>
+              </thead>
+              <tbody id="factorsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Backtest Evidence Proof Table -->
+        <div>
+          <div style="font-weight:700;font-size:14px;margin-bottom:8px;">为什么当前「方案B」是当下数学最优解？（1.5倍成本 + 4.5年样本外 + 50次扰动铁证）</div>
+          <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
+            <table>
+              <thead>
+                <tr>
+                  <th>策略方案</th>
+                  <th class="num-col">4.5年净收益</th>
+                  <th class="num-col">夏普比率</th>
+                  <th class="num-col">最大回撤</th>
+                  <th class="num-col">熊市收益</th>
+                  <th class="num-col">50次扰动中位数</th>
+                  <th class="num-col">胜出纯主板</th>
+                  <th class="num-col">交易次数</th>
+                  <th>审计结论</th>
+                </tr>
+              </thead>
+              <tbody id="backtestTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6: Interface Health, Trade Journal & Live Daemon Logs -->
+    <section id="sec-system" class="grid-2">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-title">交易接口、隔离虚拟机 &amp; 实盘成交账本</div>
+            <div class="card-desc">本地 LaunchAgent 守护状态、orient-ax v5.5 极速接口延迟与真实平仓记录</div>
+          </div>
+          <span id="stderrBadge" class="badge badge-down">stderr: 0 B</span>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+          <div id="agentsGrid" class="grid-2-eq"></div>
+          <div>
+            <div style="font-weight:700;font-size:13px;margin-bottom:6px;">近期实盘平仓成交账本（accounts/023/logs/trade_journal.jsonl）</div>
+            <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <table>
+                <thead>
+                  <tr>
+                    <th>卖出时间</th>
+                    <th>股票</th>
+                    <th class="num-col">买/卖价</th>
+                    <th class="num-col">净盈亏</th>
+                    <th>卖出原因</th>
+                  </tr>
+                </thead>
+                <tbody id="journalTbody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div style="font-weight:700;font-size:13px;margin-bottom:6px;">每日收盘门禁体检（SCHEME_C_DAILY_GATE）</div>
+            <div id="gateHistoryWrap" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-title">主交易守护进程实时日志流</div>
+            <div class="card-desc">logs/autotrader_stdout.log 最新事件（已自动脱敏隐私字段，盘中每分钟心跳）</div>
+          </div>
+          <span id="sysCheckedAt" class="mono text-muted" style="font-size:11.5px;">--</span>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
+          <div id="lastHeartbeatBox" class="gate-banner" style="margin:0;font-family:'SF Mono',monospace;font-size:11.5px;"></div>
+          <div id="logsBox" class="log-box"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1254,10 +1254,10 @@
       const ngBanner = ng.candidate_id ? `
         <div style="margin-top:10px;padding:10px 12px;border-radius:10px;background:rgba(37,99,235,0.06);border:1px solid rgba(37,99,235,0.18);font-size:12px;line-height:1.55;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-            <span style="font-weight:700;color:#1e3a8a;">🚀 下一代交易层候选：${esc(ng.candidate_cn || ng.candidate_id)}</span>
-            <span class="badge ${ng.offline_gates_passed ? "badge-ok" : "badge-warn"}">离线防过拟合 ${ng.offline_gates_passed ? "5/5 全通" : "校验中"} · 实盘影子 ${esc(ng.shadow_days_logged ?? 0)}/${esc(ng.shadow_days_target ?? 15)} 交易日</span>
+            <span style="font-weight:700;color:#1e3a8a;">🔬 影子赛马候选：E4A(主) / JOINT_TECH_HARD / 全风格防扎堆(≤50%)</span>
+            <span class="badge badge-warn">未达 DSR 0.95 晋级门禁，仅影子观察 · 实盘影子 ${esc(ng.shadow_days_logged ?? 0)}/${esc(ng.shadow_days_target ?? 15)} 交易日</span>
           </div>
-          <div style="color:#334155;">4.5年压力回测 <strong>+${esc(ngOff.oos_4_5y_ret_pct ?? "--")}%</strong>（现行 +${esc(ngOff.b0_4_5y_ret_pct ?? "--")}%）· 零手续费对照 <strong>+${esc(ngOff.zero_cost_joint_pct ?? "--")}%</strong> vs +${esc(ngOff.zero_cost_b0_pct ?? "--")}% · 参数平原 ${esc(ngOff.z_plateau || "--")} &amp; ${esc(ngOff.mrc_plateau || "--")} · 安慰剂零作弊</div>
+          <div style="color:#334155;">v8.0 严格硬控 4.5年 1.5×压力：B0 +35.2% (Sh 0.46) · E4A +60.2% (Sh 0.70) · 硬科技MRC +60.8% (Sh 0.72) · 全风格MRC +57.3% (0×零费 +138.1% 全场第1)；DSR 0.25~0.27 仍低于 0.95，周一实盘 B0 冻结不动</div>
           <div style="color:#0f172a;margin-top:3px;"><strong>影子实盘对照（只记账不下单）：</strong>${esc(ng.next_session_preview_cn || "待更新")}</div>
         </div>
       ` : "";
@@ -1278,14 +1278,14 @@
             <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 可用现金 ¥${Number(rec.available_cash_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:0})} · 旧仓差 ${fmtMoney(rec.legacy_and_cash_residual_yuan, true)}</div>
           </div>
           <div class="attr6-box">
-            <div class="attr6-box-k">科技隐性风险集中度 (MRC) &amp; 有效下注数</div>
-            <div class="attr6-box-v mono">泛科技风险 ${Number(l4.tech_cluster_risk_share_pct || 0).toFixed(1)}% · N_eff=${esc(l4.effective_bets ?? "--")}</div>
-            <div class="attr6-box-s">组合年化波动 ${Number(l4.portfolio_ann_vol_pct || 0).toFixed(1)}% · Top3: ${mrcTop || "--"}</div>
+            <div class="attr6-box-k">风格风险集中度 (MRC) &amp; PCA 主成分</div>
+            <div class="attr6-box-v mono">泛科技 ${Number(l4.tech_cluster_risk_share_pct || 0).toFixed(1)}% · PC1 ${l4.pc1_var_share_pct != null ? Number(l4.pc1_var_share_pct).toFixed(1) + "%" : "--"}</div>
+            <div class="attr6-box-s">最大风格 ${esc(l4.max_macro_cluster || "--")} ${l4.max_macro_cluster_risk_share_pct != null ? Number(l4.max_macro_cluster_risk_share_pct).toFixed(1) + "%" : "--"} · 个股有效数 ${esc(l4.effective_bets ?? "--")} / PCA有效数 ${esc(l4.pca_effective_bets ?? "--")} · Top3: ${mrcTop || "--"}</div>
           </div>
           <div class="attr6-box">
-            <div class="attr6-box-k">隔夜美股 60d Beta &amp; L5 影子观测</div>
-            <div class="attr6-box-v mono">β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"} · β_QQQ ${l4.portfolio_beta_us_qqq ?? "--"}</div>
-            <div class="attr6-box-s">影子累计(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0} · E4=${shEv.E4_COND_NTZ_REVIEW || 0} · E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
+            <div class="attr6-box-k">OOS IC (小样本观察) &amp; 隔夜美股 Beta &amp; 成交账本</div>
+            <div class="attr6-box-v mono">H1 IC ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_mean_ic_1d != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_mean_ic_1d).toFixed(4) : "--"} (n=${esc(a6.layers?.L2_L3_alpha_scoring?.untouched_oos_n_1d ?? 0)}) · β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"}</div>
+            <div class="attr6-box-s">L1体检 全度${esc(a6.layers?.L1_data_index?.hygiene_scores?.completeness_score ?? "--")}/准度${esc(a6.layers?.L1_data_index?.hygiene_scores?.accuracy_score ?? "--")} · 账本口径 ${esc(a6.layers?.L6_execution_reconcile?.realized_source || "journal_estimate_fallback")} · 影子(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0}/E4=${shEv.E4_COND_NTZ_REVIEW || 0}/E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
           </div>
         </div>
         ${ngBanner}

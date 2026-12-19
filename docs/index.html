@@ -28,6 +28,7 @@
         <a href="#sec-overview" class="active">总览风控</a>
         <a href="#sec-holdings">持仓与卖出</a>
         <a href="#sec-buys">四板块买什么</a>
+        <a href="#sec-weekend">白盒盘前与周末新闻</a>
         <a href="#sec-news">新闻监控</a>
         <a href="#sec-models">模型36因子</a>
         <a href="#sec-system">接口日志</a>
@@ -240,6 +241,52 @@
         <div id="buyGateBanner" class="gate-banner"></div>
         <div id="buyPanelContent"></div>
         <div id="dadWatchBox" style="margin-top:16px;"></div>
+      </div>
+    </section>
+
+    <!-- Section 3B: v8.1 White-Box Pre-Market Readiness Circuit & Weekend Global News (Shadow-Only) -->
+    <section id="sec-weekend" class="card" aria-label="白盒盘前就绪回路与周末全球新闻分轨监控">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">白盒盘前就绪回路（L1–L6）&amp; 周末全球新闻分轨引擎（严格影子层 · alpha_w=0.0）</div>
+          <div class="card-desc">填补周五 15:00→周一 08:50 66.25h 周末盲窗：中美官方(T1) / 权威快讯(T2) / 小作文传闻(T3)物理隔离 · 单指数分区双时钟衰减 · 零干预周一 B0 实盘</div>
+        </div>
+        <span id="weekendStatusBadge" class="badge badge-muted">加载中...</span>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:14px;">
+        <div id="whiteboxLayersGrid" class="kpi-grid"></div>
+        <div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">跨市场隔夜/周末正交传导向量（拆分能源/工业金属/黄金/美债久期 · 诊断 A50 vs 美科技半导分化）</div>
+          <div id="weekendCrossMarketGrid" class="anchor-grid"></div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span style="font-weight:700;font-size:13.5px;">周末全球事件分轨明细（T1官方 / T2权威 / T3小作文独立风险轨）</span>
+              <div id="weekendTierTabs" class="tabs"></div>
+            </div>
+            <div id="weekendEventsList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div style="font-weight:700;font-size:13.5px;">宏观/美股 → 申万行业因果传导敞口（本地见持仓明细 · 公网见脱敏行业聚合）</div>
+            <div class="table-wrap" style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <table>
+                <thead>
+                  <tr id="weekendImpactHead">
+                    <th>行业/标的</th>
+                    <th class="num-col">价格通道</th>
+                    <th class="num-col">周末新闻</th>
+                    <th class="num-col">综合影子信号</th>
+                    <th>风控提示</th>
+                  </tr>
+                </thead>
+                <tbody id="weekendImpactTbody"></tbody>
+              </table>
+            </div>
+            <div style="font-weight:700;font-size:13px;">白盒熔断开关矩阵（Kill-Switch）&amp; Shadow-to-Live 晋级门禁</div>
+            <div id="whiteboxKillSwitchList" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+        </div>
       </div>
     </section>
 

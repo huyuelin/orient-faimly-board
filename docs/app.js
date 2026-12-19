@@ -1293,6 +1293,158 @@
     }
   }
 
+  function renderWeekendWhitebox(snap) {
+    const wk = snap.weekend_intel || {};
+    const rd = snap.whitebox_readiness || {};
+    const badge = $("weekendStatusBadge");
+    const layersGrid = $("whiteboxLayersGrid");
+    const cmGrid = $("weekendCrossMarketGrid");
+    const tabsWrap = $("weekendTierTabs");
+    const evList = $("weekendEventsList");
+    const impHead = $("weekendImpactHead");
+    const impBody = $("weekendImpactTbody");
+    const ksWrap = $("whiteboxKillSwitchList");
+    if (!badge || !layersGrid) return;
+
+    const ovSt = String(rd.overall_status || wk.status || "UNKNOWN").toUpperCase();
+    const badgeCls = ovSt === "PASS" ? "badge-ok" : (ovSt === "FAIL" ? "badge-up" : "badge-warn");
+    badge.className = `badge ${badgeCls}`;
+    const cutS = wk.cutoff_ts ? String(wk.cutoff_ts).slice(5, 16) : "--";
+    badge.textContent = `白盒 ${ovSt} · 影子alpha=0 · 截至 ${cutS} · 目标 ${rd.target_open_date || wk.target_open_date || "--"}`;
+
+    // 1. L1..L6 explicit readiness cards (PASS/WARN/FAIL/STALE/UNKNOWN — zero false greens)
+    const layers = Array.isArray(rd.layers) ? rd.layers : [];
+    layersGrid.innerHTML = layers.length
+      ? layers.map((ly) => {
+          const st = String(ly.status || "UNKNOWN").toUpperCase();
+          const stCls = st === "PASS" ? "badge-ok" : (st === "FAIL" ? "badge-up" : "badge-warn");
+          return `
+            <div class="kpi-card">
+              <div class="kpi-label" style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <span>${esc(ly.layer)} · ${esc(ly.name)}</span>
+                <span class="badge ${stCls}">${esc(st)}</span>
+              </div>
+              <div class="kpi-sub" style="margin-top:6px;line-height:1.45;">${esc(ly.evidence || "--")}</div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="text-muted">尚未生成白盒盘前就绪快照。</div>`;
+
+    // 2. Orthogonal Cross-Market Vector + A50 vs Tech Diagnostic
+    const cmf = wk.cross_market_factors || (wk.cross_market && wk.cross_market.factors) || {};
+    const div = wk.diagnostic_a50_vs_tech || (wk.cross_market && wk.cross_market.diagnostic_a50_vs_tech) || {};
+    const fmtPct = (v) => (v == null || Number.isNaN(Number(v)) ? "N/A" : `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(2)}%`);
+    const cmCards = [
+      ["富时A50(旧经济锚)", cmf.china_old_economy_a50_pct],
+      ["中概ADR(HXC/KWEB/FXI)", cmf.china_tech_adr_pct],
+      ["美股科技半导(SOXX/NVDA)", cmf.us_tech_semi_pct],
+      ["离岸人民币升值(-CNH)", cmf.cnh_strength_pct],
+      ["能源(WTI原油)", cmf.energy_wti_pct],
+      ["工业金属(美铜HG)", cmf.industrial_metals_copper_pct],
+      ["黄金避险(纽约金GC)", cmf.gold_safe_haven_pct],
+      ["美债久期(20Y+ TLT)", cmf.us_rates_tlt_pct],
+      [`A50-科技分化(${div.flag || "UNKNOWN"})`, div.divergence_pct],
+    ];
+    cmGrid.innerHTML = cmCards.map(([label, val]) => {
+      const cls = val == null ? "text-muted" : (Number(val) > 0 ? "text-up" : (Number(val) < 0 ? "text-down" : ""));
+      return `<div class="anchor-item"><div class="anchor-k">${esc(label)}</div><div class="anchor-v mono ${cls}">${esc(fmtPct(val))}</div></div>`;
+    }).join("");
+
+    // 3. T1 / T2 / T3 Decoupled Events Tabs
+    if (!state.weekendTier) state.weekendTier = "T2";
+    const t1Arr = Array.isArray(wk.t1_events) ? wk.t1_events : (Array.isArray(wk.t1_headlines) ? wk.t1_headlines : []);
+    const t2Arr = Array.isArray(wk.t2_events) ? wk.t2_events : (Array.isArray(wk.t2_headlines) ? wk.t2_headlines : []);
+    const t3Arr = Array.isArray(wk.t3_rumors) ? wk.t3_rumors : (Array.isArray(wk.t3_rumor_summary) ? wk.t3_rumor_summary : []);
+    const cnts = wk.counts || {};
+    const tabDefs = [
+      ["T1", `T1 官方 (${cnts.t1_official ?? t1Arr.length})`],
+      ["T2", `T2 权威 (${cnts.t2_authoritative ?? t2Arr.length})`],
+      ["T3", `T3 小作文风险轨 (${cnts.t3_rumors_decoupled ?? t3Arr.length})`],
+    ];
+    tabsWrap.innerHTML = tabDefs.map(([k, lbl]) =>
+      `<button class="tab-btn ${state.weekendTier === k ? "active" : ""}" data-wktier="${k}">${esc(lbl)}</button>`
+    ).join("");
+    tabsWrap.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.weekendTier = btn.getAttribute("data-wktier");
+        renderWeekendWhitebox(state.snap);
+      });
+    });
+
+    const activeList = state.weekendTier === "T1" ? t1Arr : (state.weekendTier === "T3" ? t3Arr : t2Arr);
+    evList.innerHTML = activeList.length
+      ? activeList.slice(0, 12).map((e) => {
+          const ts = esc(String(e.t_origin || "").slice(5, 16));
+          const src = esc(e.publisher || e.domain || "--");
+          const ttl = esc(e.title || "--");
+          const dec = e.decay && e.decay.decay != null ? e.decay.decay : e.decay;
+          const priced = e.priced_in_recap_only || e.priced_in;
+          let metaTag = "";
+          if (state.weekendTier === "T3") {
+            metaTag = `alpha_w=0.0 · 拥挤度 ${esc(e.rumor_crowding_risk ?? "--")} · ${esc(e.verification_state || "unverified")} · ${e.gap_fade_warning ? "⚠️防高开回补" : esc(e.coverage_status || "观察")}`;
+          } else {
+            metaTag = `${priced ? "已计入美股收盘(仅解释)" : `衰减 ${dec != null ? Number(dec).toFixed(2) : "--"}`} · 主题 ${esc((e.affected_themes || e.themes || []).join(",") || "宏观")}`;
+          }
+          return `
+            <div class="wire-card" style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);">
+              <div style="display:flex;justify-content:space-between;gap:8px;font-size:11.5px;" class="text-muted">
+                <span>${ts} · ${src}</span>
+                <span>${metaTag}</span>
+              </div>
+              <div style="font-size:12.5px;margin-top:4px;line-height:1.4;">${ttl}</div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="text-muted" style="padding:10px;">当前分轨（${esc(state.weekendTier)}）在周五 15:00 后暂无满足严格 PIT 校验的记录。</div>`;
+
+    // 4. Causal Impact Table (Exact holdings on local; anonymized sector aggregate on public!)
+    const isPub = Boolean(snap.public_mode);
+    const holdRows = (!isPub && Array.isArray(wk.holding_impacts)) ? wk.holding_impacts : [];
+    const secRows = Array.isArray(wk.sector_summary) ? wk.sector_summary : [];
+    if (holdRows.length > 0) {
+      impHead.innerHTML = `<th>持仓 / 申万行业(主/副)</th><th class="num-col">价格通道</th><th class="num-col">周末新闻</th><th class="num-col">综合影子</th><th>风控警示</th>`;
+      impBody.innerHTML = holdRows.map((h) => {
+        const sw = `${h.primary_sw1 || "未映射"}${h.secondary_sw1 ? "/" + h.secondary_sw1 : ""}`;
+        const sig = h.combined_shadow_gap_signal;
+        const sigCls = sig == null ? "" : (Number(sig) > 0.15 ? "text-up" : (Number(sig) < -0.15 ? "text-down" : ""));
+        const warnTxt = h.shadow_veto_flag ? "🔴影子尾险" : (h.shadow_gap_fade_warning ? "⚠️防高开回补" : "正常");
+        return `<tr>
+          <td><b>${esc(h.name || h.symbol)}</b> <span class="text-muted mono" style="font-size:11px;">${esc(h.symbol)} · ${esc(sw)}</span></td>
+          <td class="num-col mono">${h.price_channel_score != null ? Number(h.price_channel_score).toFixed(2) : "--"}</td>
+          <td class="num-col mono">${h.novel_news_score != null ? Number(h.novel_news_score).toFixed(2) : "--"}</td>
+          <td class="num-col mono ${sigCls}">${sig != null ? Number(sig).toFixed(2) : "--"}</td>
+          <td>${esc(warnTxt)}</td>
+        </tr>`;
+      }).join("");
+    } else if (secRows.length > 0) {
+      impHead.innerHTML = `<th>申万行业(公网脱敏聚合)</th><th class="num-col">价格均值</th><th class="num-col">新闻均值</th><th class="num-col">综合信号</th><th>回补预警数</th>`;
+      impBody.innerHTML = secRows.map((s) => `<tr>
+        <td><b>${esc(s.sector)}</b> <span class="text-muted">(${esc(s.tracked_count)}股)</span></td>
+        <td class="num-col mono">${s.avg_price_score != null ? Number(s.avg_price_score).toFixed(2) : "--"}</td>
+        <td class="num-col mono">${s.avg_novel_news_score != null ? Number(s.avg_novel_news_score).toFixed(2) : "--"}</td>
+        <td class="num-col mono">${s.avg_combined_signal != null ? Number(s.avg_combined_signal).toFixed(2) : "--"}</td>
+        <td>${Number(s.gap_fade_warnings || 0) > 0 ? `⚠️ ${esc(s.gap_fade_warnings)}` : "正常"}</td>
+      </tr>`).join("");
+    } else {
+      impBody.innerHTML = `<tr><td colspan="5" class="text-muted">等待首轮周末因果传导快照...</td></tr>`;
+    }
+
+    // 5. Kill-Switch Matrix + Promotion Gate
+    const ksList = Array.isArray(rd.kill_switches) ? rd.kill_switches : [];
+    const pg = rd.promotion_gate || wk.promotion_gate || {};
+    ksWrap.innerHTML = ksList.map((ks) => `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 9px;border:1px solid var(--border);border-radius:var(--radius-sm);font-size:12px;">
+        <div><b>${esc(ks.name)}</b> <span class="text-muted">· ${esc(ks.impact || "")}</span></div>
+        <span class="badge badge-accent">${esc(ks.state)}</span>
+      </div>
+    `).join("") + `
+      <div class="gate-banner" style="margin:4px 0 0;font-size:12px;">
+        <b>Shadow-to-Live 晋级门禁：</b>当前独立样本外 ${esc(pg.current_oos_independent_days ?? 0)} / ${esc(pg.required_oos_independent_days ?? 60)} 交易日 ·
+        需满足 DSR ≥ ${esc(pg.required_dsr ?? 0.95)} 且安慰剂对照 ΔPrecision 95%CI > 0（严禁自动晋级 · 周一 B0 100% 冻结）。
+      </div>
+    `;
+  }
+
   function renderAll(snap) {
     state.snap = snap;
     renderIndicesAndHealth(snap);
@@ -1304,6 +1456,7 @@
     renderEquityCurveAndRisk(snap);
     renderHoldings(snap);
     renderBuyQueues(snap);
+    renderWeekendWhitebox(snap);
     renderNews(snap);
     renderModelsAndFactors(snap);
     renderSystemAndLogs(snap);

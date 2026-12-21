@@ -1142,9 +1142,10 @@
     }
 
     const warnCnt = layers.filter((l) => l.status !== "ok").length;
+    const lblPrefix = layers.length >= 7 ? "6 层实盘 + L7 独立研究" : `${layers.length} 层`;
     if (badgeEl) {
       badgeEl.className = `badge ${warnCnt > 0 ? "badge-warn" : "badge-down"}`;
-      badgeEl.textContent = warnCnt > 0 ? `6 层在线 · ${warnCnt} 层需关注/优化` : "6 层全链路健康运转";
+      badgeEl.textContent = warnCnt > 0 ? `${lblPrefix} · ${warnCnt} 层需关注/优化` : `${lblPrefix}全链路健康运转`;
     }
 
     flowEl.innerHTML = layers.map((ly, idx) => {

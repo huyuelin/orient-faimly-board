@@ -1201,11 +1201,111 @@
     });
   }
 
+  function jumpToIncidents() {
+    const sec = $("sec-incidents");
+    if (!sec) return;
+    sec.scrollIntoView({ behavior: "smooth", block: "start" });
+    sec.classList.remove("incident-flash");
+    void sec.offsetWidth;
+    sec.classList.add("incident-flash");
+  }
+
+  function renderIncidentDetails(snap) {
+    const body = $("incidentDetailsBody");
+    const badge = $("incidentStatusBadge");
+    if (!body || !badge) return;
+    const sw = snap.sentinel_watchdog || {};
+    const inc = sw.incident_details || {};
+    const incidents = Array.isArray(inc.incidents) ? inc.incidents : [];
+    const alerts = Array.isArray(sw.alerts) ? sw.alerts : [];
+    const timeline = Array.isArray(inc.timeline) ? inc.timeline : [];
+    const activeCnt = Number(inc.active_critical_count || 0);
+    const critCnt = Number(inc.critical_incidents_today || 0);
+    const hasRedAlert = alerts.some((a) => String(a.severity || "").toUpperCase() === "RED");
+
+    if (hasRedAlert || activeCnt > 0 || snap.risk?.frozen_unknown_order) {
+      badge.className = "badge badge-up";
+      badge.textContent = `🔴 存在待核查红灯告警（严重事故=${critCnt}）`;
+    } else if (critCnt > 0 || incidents.length > 0 || alerts.length > 0) {
+      badge.className = "badge badge-warn";
+      badge.textContent = `✅ 今日曾发事故×${Math.max(critCnt, incidents.length)} · 已核账解除`;
+    } else {
+      badge.className = "badge badge-ok";
+      badge.textContent = "🟢 今日零异常与严重事故";
+    }
+
+    if (incidents.length === 0 && alerts.length === 0 && timeline.length === 0) {
+      body.innerHTML = `<div style="font-size:12.5px;color:var(--down);font-weight:600;">🟢 今日零异常事件与严重事故，风控不变量 I1–I14 保持 100% 完好，全部监控与止损在线。</div>`;
+      return;
+    }
+
+    const parts = [];
+
+    if (incidents.length > 0) {
+      parts.push(incidents.map((item) => {
+        const isActive = item.status !== "resolved";
+        const cls = isActive ? "is-active" : "is-resolved";
+        const stBadgeCls = isActive ? "badge-up" : "badge-ok";
+        const timeRange = item.resolved_at
+          ? `${item.started_at || "--"} 触发 → ${item.resolved_at} 解除（历时 ${item.duration_text || "--"}）`
+          : `${item.started_at || "--"} 触发（${item.duration_text || "进行中"}）`;
+        return `
+          <div class="incident-item ${cls}">
+            <div class="incident-head">
+              <div class="incident-title">${esc(item.title || "异常事件")} <span class="mono text-muted" style="font-size:11.5px;font-weight:500;">${esc(item.id || "")}</span></div>
+              <span class="badge ${stBadgeCls}">${esc(item.status_label || (isActive ? "进行中" : "已解除"))}</span>
+            </div>
+            <div class="incident-meta mono">发生时段：${esc(timeRange)}${item.symbol ? ` · 关联标的：${esc(item.symbol)}` : ""}</div>
+            <div class="incident-rows">
+              <div><b>发生了什么：</b>${esc(item.what_happened || "--")}</div>
+              <div><b>核账与恢复：</b>${esc(item.resolution_note || "--")}</div>
+              <div><b>当前影响：</b>${esc(item.impact_cn || "--")}</div>
+            </div>
+          </div>
+        `;
+      }).join(""));
+    }
+
+    const extraAlerts = alerts.filter((a) => !["R04_INC", "R04_I7"].includes(String(a.rule_id || "")));
+    if (extraAlerts.length > 0) {
+      parts.push(`
+        <div class="incident-item is-active">
+          <div class="incident-head">
+            <div class="incident-title">其他当前哨兵告警（${extraAlerts.length} 项）</div>
+          </div>
+          <div class="incident-rows">
+            ${extraAlerts.map((a) => `<div><span class="badge ${String(a.severity).toUpperCase() === "RED" ? "badge-up" : "badge-warn"}">${esc(a.severity)}</span> <span class="mono">${esc(a.rule_id)}</span> · ${esc(a.message)}</div>`).join("")}
+          </div>
+        </div>
+      `);
+    }
+
+    if (timeline.length > 0) {
+      parts.push(`
+        <div>
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">今日关键执行与异常时间轴（accounts/023 脱敏实盘记录）</div>
+          <div class="incident-tl">
+            ${timeline.map((t) => `
+              <div class="tl-row">
+                <span class="tl-time">${esc(t.time || "--:--:--")}</span>
+                <span class="tl-dot ${esc(t.level || "info")}"></span>
+                <span>${esc(t.summary || t.event || "")}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `);
+    }
+
+    body.innerHTML = parts.join("");
+  }
+
   function renderSentinelAndAttribution(snap) {
     const sgEl = $("sentinelGlanceStrip");
     if (sgEl) {
       const sw = snap.sentinel_watchdog || {};
       const g = sw.glance_10s || {};
+      const inc = sw.incident_details || {};
       const sev = String(sw.severity || "GREEN").toUpperCase();
       sgEl.className = `sentinel-glance level-${sev.toLowerCase()}`;
       const frozenWarn = snap.risk?.frozen_unknown_order ? " · ⚠️ I7 冻结将暂停自动止损，请核查券商！" : "";
@@ -1215,14 +1315,21 @@
       const staleNote = (!IS_LOCAL && snap.phase?.live_trading && genAgeMin > 7)
         ? ` · ⚠️ 公网数据已滞后 ${Math.round(genAgeMin)} 分钟`
         : "";
+      const hasAlerts = Array.isArray(sw.alerts) && sw.alerts.length > 0;
+      const hasIncidents = (Number(inc.critical_incidents_today || 0) > 0) || (Array.isArray(inc.incidents) && inc.incidents.length > 0);
+      const jumpCls = sev === "RED" ? "jump-red" : ((sev === "YELLOW" || hasIncidents) ? "jump-warn" : "jump-ok");
+      const jumpLabel = sev === "RED"
+        ? "点击跳转查看红灯严重事故详情 ↓"
+        : ((sev === "YELLOW" || hasIncidents || hasAlerts) ? "点击跳转查看事故经过与恢复详情 ↓" : "查看今日执行与事件时间轴 ↓");
       sgEl.innerHTML = `
         <div class="sg-cell">
           <div class="sg-k">① 开会 10 秒速览 · 安全状态</div>
           <div class="sg-v">${esc(g.safety_line || "🟢 0-Token Tier-0 哨兵在线")}${esc(frozenWarn)}</div>
         </div>
-        <div class="sg-cell">
+        <div class="sg-cell sg-cell-clickable" id="sgIncidentCard" role="button" tabindex="0" title="点击跳转到今日异常与严重事故核查详情">
           <div class="sg-k">② 今日异常事件（红灯才唤醒 Agent）</div>
           <div class="sg-v">${esc(g.event_line || "今日零异常事件 · I1-I14 完好")}</div>
+          <span class="sg-jump-hint ${jumpCls}">${jumpLabel}</span>
         </div>
         <div class="sg-cell">
           <div class="sg-k">③ 机器存活与延迟自证（静默 ≠ 死机）</div>
@@ -1233,7 +1340,19 @@
           <div class="sg-v">${esc(g.risk_line || "全仓安全缓冲充足")}</div>
         </div>
       `;
+      const incCard = $("sgIncidentCard");
+      if (incCard) {
+        incCard.addEventListener("click", jumpToIncidents);
+        incCard.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            jumpToIncidents();
+          }
+        });
+      }
     }
+
+    renderIncidentDetails(snap);
 
     const a6El = $("attribution6lCard");
     if (a6El) {

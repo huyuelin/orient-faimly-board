@@ -441,6 +441,20 @@
       </div>
     </section>
 
+    <!-- Section 5.5: Today's Incidents & Sentinel Alert Drill-Down -->
+    <section id="sec-incidents" class="card incident-card" aria-label="今日异常与严重事故详情">
+      <div class="card-header">
+        <div class="card-title-wrap">
+          <div class="card-title">今日异常与严重事故核查详情（点击顶部「② 今日异常事件」直达）</div>
+          <div class="card-desc">完整记录红/黄灯触发原因、券商核账与恢复结果及脱敏执行时间轴，绝不黑盒</div>
+        </div>
+        <span id="incidentStatusBadge" class="badge badge-ok">今日零异常</span>
+      </div>
+      <div class="card-body" id="incidentDetailsBody" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="text-muted" style="font-size:12.5px;">正在读取今日异常事件与核账记录...</div>
+      </div>
+    </section>
+
     <!-- Section 6: Interface Health, Trade Journal & Live Daemon Logs -->
     <section id="sec-system" class="grid-2">
       <div class="card">

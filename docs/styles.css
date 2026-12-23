@@ -63,7 +63,7 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; overflow-x: clip; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   background: var(--bg);
@@ -1713,10 +1713,17 @@ tbody tr.row-live { background: color-mix(in srgb, var(--accent-soft) 55%, var(-
 .cmp-details-grid > *,
 .grid-2 > *,
 .grid-2-eq > *,
+.kpi-grid > *,
+.grid-5 > *,
+.exec-section-stack > *,
 .view-panel,
 .exec-compare-card,
-.cmp-subpanel {
+.cmp-subpanel,
+.margin-top-banner,
+.margin-banner-head,
+.margin-banner-title-wrap {
   min-width: 0;
+  max-width: 100%;
 }
 .cmp-details-grid.collapsed {
   display: none;

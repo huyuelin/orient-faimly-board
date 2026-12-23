@@ -439,8 +439,9 @@
     if (tab === "chinext" || tab === "main" || tab === "star") {
       const q = bq[tab];
       const gateTxt = tab === "main" ? br.main_gate : br.b20_gate;
+      const openStart = (br.window || "09:40").slice(0, 5);
       const openMsg = q.open_slots > 0
-        ? `<b class="text-up">当前空余 ${q.open_slots} 席位！下个交易日 09:50 后将按下方「第1顺位」自动买入</b>`
+        ? `<b class="text-up">当前空余 ${q.open_slots} 席位！下个交易日 ${esc(openStart)} 后将按下方「第1顺位」自动买入</b>`
         : `<b>当前 ${q.cur_slots}/${q.max_slots} 已满仓</b>：仅当该板块有持仓触发卖出腾出槽位后，按下方顺位自动补入`;
       $("buyGateBanner").innerHTML = `
         <div>${openMsg} · 买入时间窗：<span class="mono">${esc(br.window)}</span> · 优先级：${esc(br.priority)}</div>
@@ -479,7 +480,7 @@
           <td class="num-col mono text-muted">${c.sym_rk.toFixed(3)} / ${c.lgbm_rk.toFixed(3)}</td>
           <td class="num-col mono text-muted">${c.turnover_rate.toFixed(1)}% · ${c.amount_m.toFixed(0)}M</td>
           <td>${c.news_veto ? `<span class="badge badge-up">否决</span>` : `<span class="badge badge-down">通过 (${c.news_events}条)</span>`}</td>
-          <td style="font-size:11.5px;color:var(--muted);">${esc(c.skip_reason || (hl ? "明日 09:50 满足涨跌幅与点差即自动买入" : "满足全部门槛，排队候补"))}</td>
+          <td style="font-size:11.5px;color:var(--muted);">${esc(c.skip_reason || (hl ? `明日 ${openStart} 满足涨跌幅与点差即自动买入` : "满足全部门槛，排队候补"))}</td>
         </tr>`;
       }).join("");
 

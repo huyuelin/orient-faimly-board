@@ -1707,8 +1707,16 @@ tbody tr.row-live { background: color-mix(in srgb, var(--accent-soft) 55%, var(-
 }
 .cmp-details-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 14px;
+}
+.cmp-details-grid > *,
+.grid-2 > *,
+.grid-2-eq > *,
+.view-panel,
+.exec-compare-card,
+.cmp-subpanel {
+  min-width: 0;
 }
 .cmp-details-grid.collapsed {
   display: none;
@@ -1718,6 +1726,7 @@ tbody tr.row-live { background: color-mix(in srgb, var(--accent-soft) 55%, var(-
   border-radius: 11px;
   background: var(--surface);
   overflow: hidden;
+  max-width: 100%;
 }
 .cmp-subpanel-head {
   padding: 9px 13px;

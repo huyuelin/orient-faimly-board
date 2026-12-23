@@ -782,7 +782,9 @@ tbody tr.row-live { background: color-mix(in srgb, var(--accent-soft) 55%, var(-
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
 }
 .margin-jump-btn {
   display: inline-flex;
@@ -1768,18 +1770,49 @@ tbody tr.row-live { background: color-mix(in srgb, var(--accent-soft) 55%, var(-
 .kpi-value { font-size: 22px; }
 .sentinel-glance { margin-bottom: 0; }
 
+/* Executive slim collapsible margin bar (keeps RED/YELLOW high-contrast without hijacking hero) */
+.margin-top-banner.is-collapsed-alert {
+  padding: 10px 16px;
+}
+.margin-top-banner.is-collapsed-alert .margin-banner-headline {
+  font-size: 13.5px;
+}
+.margin-top-banner.is-collapsed-alert .margin-chip-row {
+  display: none;
+}
+.margin-expand-btn {
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.margin-expand-btn:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
 @media (max-width: 1180px) {
   .cmp-hero-grid { grid-template-columns: 1fr; }
   .cmp-details-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 780px) {
-  .exec-compare-head { padding: 16px 16px 12px; }
-  .exec-compare-body { padding: 14px 16px 16px; }
-  .exec-main-title { font-size: 17px; }
+  body { overflow-x: hidden; }
+  .brand-sub { white-space: normal; }
+  .brand-title { flex-wrap: wrap; }
+  .topbar-controls { width: 100%; overflow-x: auto; }
+  .exec-compare-head { padding: 14px 14px 12px; }
+  .exec-compare-body { padding: 14px 14px 16px; gap: 14px; }
+  .exec-main-title { font-size: 16.5px; }
   .cmp-big-num { font-size: 24px; }
-  .cmp-chart-svg { height: 225px; }
+  .cmp-chart-shell { padding: 12px 10px; }
+  .cmp-chart-svg { height: 215px; }
   .topbar-inner { padding: 8px 12px; }
-  .container { padding: 14px 12px 36px; }
+  .container { padding: 12px 10px 36px; gap: 14px; }
+  .margin-chip { max-width: 100%; flex-wrap: wrap; }
 }
 @media print {
   .topbar-controls, .view-tabs, .cmp-chart-controls, #cmpDetailsToggleBtn { display: none !important; }

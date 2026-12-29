@@ -318,6 +318,40 @@
         </div>
       </section>
 
+      <!-- L1 Read-Only Broad-ETF Stabilization Flow Radar -->
+      <section id="sec-stab-radar" class="card">
+        <div class="card-header">
+          <div class="card-title-wrap">
+            <div class="card-title">L1 宽基 ETF 净申购与稳市资金雷达（永久只读 · 零交易权限）</div>
+            <div class="card-desc">沪深交易所官方份额变动（大盘 300/50 vs 中小盘 500/1000 拆分）+ 盘中分时量比代理 + 权威增持公告监测</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="stabTierBadge" class="badge badge-muted">等级: --</span>
+            <span id="stabDateBadge" class="badge badge-muted">统计日: --</span>
+          </div>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+          <div id="stabSummaryBox" class="gate-banner"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>核心宽基 ETF</th>
+                  <th>风格分组</th>
+                  <th class="num-col">官方份额变动(万份)</th>
+                  <th class="num-col">官方净申购估算(亿)</th>
+                  <th class="num-col">盘中累计成交(亿)</th>
+                  <th class="num-col">盘中涨跌 / IOPV溢价</th>
+                  <th>数据状态</th>
+                </tr>
+              </thead>
+              <tbody id="stabFlowTbody"></tbody>
+            </table>
+          </div>
+          <div id="stabFootNote" class="text-muted" style="font-size:11.5px;"></div>
+        </div>
+      </section>
+
       <!-- Margin Financing (±5%) Full Radar -->
       <section id="sec-margin" class="card margin-radar-card">
         <div class="card-header">

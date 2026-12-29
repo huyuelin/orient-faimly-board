@@ -899,13 +899,17 @@
         </div>
       `;
     } else if (tab === "etf") {
+      const capPct = etf.effective_single_cap_pct != null ? etf.effective_single_cap_pct : 12.0;
+      const capYuan = etf.effective_single_cap_yuan != null ? `¥${Number(etf.effective_single_cap_yuan).toLocaleString("zh-CN", {maximumFractionDigits: 0})}` : "¥58,600";
+      const bt2 = etf.bond_t2 || {};
+      const bt2StateLabel = bt2.state === "ARMED" ? "已启用实盘" : (bt2.state === "STAGED_SHADOW" ? "影子验证中 (0下单)" : "未启用");
       $("buyGateBanner").innerHTML = `
-        <div><b>避险 ETF 防御引擎：</b>仅当大盘切入 <b>RISK_OFF</b>（上证跌破 MA60 且全市场宽度 &lt;28%）时，自动清仓股票并将最高 90% 资金切换至站上 MA60 且动量为正的 Top 2 避险资产。</div>
-        <div style="margin-top:4px;color:var(--muted);">溢价防接盘门限：${esc(etf.qdii_guard || "")} · 当前状态：${etf.risk_off_active ? "已激活" : "未触发（大盘正常，持续待命）"}</div>
+        <div><b>避险 ETF 防御引擎（双层独立配额）：</b>仅当大盘切入 <b>RISK_OFF</b>（上证破 MA60 且宽度 &lt;28%）清仓股票后激活。实盘单只硬上限 <b class="mono">${capPct}% (${capYuan})</b>（严守单笔防乌龙指护栏）：T1 黄金/QDII（最多2只）+ T2 独立十年国债 <code>511260</code>（最多1只，状态：<b>${bt2StateLabel}</b>）。</div>
+        <div style="margin-top:4px;color:var(--muted);">溢价防接盘门限：${esc(etf.qdii_guard || "")} · 当前大盘状态：${etf.risk_off_active ? "RISK_OFF 已激活" : "未触发（大盘正常，持续待命）"}</div>
       `;
       const rowsHtml = (etf.rows || []).map((e) => `
         <tr>
-          <td><div class="stock-name">${esc(e.name)} <span class="mono text-muted">${esc(e.code)}</span></div></td>
+          <td><div class="stock-name"><span class="badge badge-muted" style="margin-right:6px;">T1</span>${esc(e.name)} <span class="mono text-muted">${esc(e.code)}</span></div></td>
           <td class="num-col mono" style="font-weight:700;">¥${e.price.toFixed(3)}</td>
           <td class="num-col mono ${dirClass(e.day_chg_pct)}">${fmtPct(e.day_chg_pct)}</td>
           <td class="num-col mono">${e.ma20 != null ? e.ma20.toFixed(3) : "--"} / ${e.ma60 != null ? e.ma60.toFixed(3) : "--"}</td>
@@ -915,17 +919,29 @@
           <td>${e.eligible ? `<span class="badge badge-up">符合避险切入</span>` : `<span class="badge badge-muted">不达标 (${esc(e.reason)})</span>`}</td>
         </tr>
       `).join("");
+      const bt2RowsHtml = (bt2.rows || []).map((b) => `
+        <tr>
+          <td><div class="stock-name"><span class="badge badge-accent" style="margin-right:6px;">T2 独立债</span>${esc(b.name)} <span class="mono text-muted">${esc(b.code)}</span></div></td>
+          <td class="num-col mono" style="font-weight:700;">¥${Number(b.price || 0).toFixed(3)}</td>
+          <td class="num-col mono ${dirClass(b.day_chg_pct)}">${fmtPct(b.day_chg_pct)}</td>
+          <td class="num-col mono">${b.ma20 != null ? b.ma20.toFixed(3) : "--"} / ${b.ma60 != null ? b.ma60.toFixed(3) : "--"}</td>
+          <td class="num-col mono ${dirClass(b.mom20_pct)}">${fmtPct(b.mom20_pct)}</td>
+          <td class="num-col mono text-muted">硬止损 ${bt2.hard_stop_pct ?? -1.0}%</td>
+          <td class="num-col mono text-muted">MA60滞回持仓</td>
+          <td>${b.entry_eligible ? `<span class="badge badge-ok">趋势达标 (${bt2StateLabel})</span>` : `<span class="badge badge-muted">${esc(b.reason || "待刷新")}</span>`}</td>
+        </tr>
+      `).join("");
       $("buyPanelContent").innerHTML = `
         <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
           <table>
             <thead>
               <tr>
                 <th>避险 ETF</th><th class="num-col">现价</th><th class="num-col">今日涨跌</th>
-                <th class="num-col">MA20 / MA60</th><th class="num-col">20日动量</th><th class="num-col">60日动量</th>
-                <th class="num-col">夏普动量</th><th>是否合格</th>
+                <th class="num-col">MA20 / MA60</th><th class="num-col">20日动量</th><th class="num-col">60日动量/止损</th>
+                <th class="num-col">夏普动量/规则</th><th>是否合格</th>
               </tr>
             </thead>
-            <tbody>${rowsHtml}</tbody>
+            <tbody>${rowsHtml}${bt2RowsHtml}</tbody>
           </table>
         </div>
       `;
@@ -1327,6 +1343,71 @@
         : (l.includes("IDLE_OUTSIDE_MARKET") || l.includes("AUTOTRADER_STARTED") ? "log-line hl" : "log-line");
       return `<div class="${cls}">${esc(l)}</div>`;
     }).join("");
+  }
+
+  function renderStabilizationRadar(snap) {
+    const box = $("stabSummaryBox");
+    const tbody = $("stabFlowTbody");
+    if (!box || !tbody) return;
+    const sf = snap.stabilization_flow_radar || {};
+    const al = sf.alert || {};
+    const off = sf.official_daily_flow || {};
+    const intra = sf.intraday_pace_proxy || {};
+    const anns = sf.announcements || [];
+    const tier = al.tier || "NO_DATA";
+    const tierBadge = $("stabTierBadge");
+    if (tierBadge) {
+      const cls = tier === "MEGA_STAB_1000YI" || tier === "STRONG"
+        ? "badge-up"
+        : (tier === "WATCH" || al.style_divergence_warning ? "badge-warn" : "badge-muted");
+      tierBadge.className = `badge ${cls}`;
+      tierBadge.textContent = `等级: ${tier}${al.style_divergence_warning ? " · ⚠️风格虹吸" : ""}`;
+    }
+    const dateBadge = $("stabDateBadge");
+    if (dateBadge) {
+      dateBadge.textContent = `官方份额日: ${off.stat_date || "--"} (前日 ${off.previous_stat_date || "--"})`;
+    }
+    const fmtYi = (v) => (v == null ? "--" : `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(2)}亿`);
+    const regDist = (al.regime_exit_distance && al.regime_exit_distance.summary) ? al.regime_exit_distance.summary : "";
+    const calTags = (al.calendar_distortion_tags || []).length ? ` · 日历提示: ${(al.calendar_distortion_tags || []).join("/")}` : "";
+    const annHtml = anns.length
+      ? `<div style="margin-top:6px;color:var(--up);font-weight:600;">权威增持公告捕获 (${anns.length}条): ${anns.map((a) => `[${esc(a.entity)}/${esc(a.action_kind)}] ${esc(a.excerpt)}`).join(" | ")}</div>`
+      : `<div style="margin-top:4px;color:var(--muted);">权威增持公告(汇金/国新/诚通)：本轮扫描 ${sf.headlines_scanned || 0} 条快讯，命中 0 条。</div>`;
+    box.innerHTML = `
+      <div>
+        <b>官方核心 8 宽基日净申购估算：</b>
+        <span class="mono" style="font-weight:700;">合计 ${fmtYi(off.core_8_flow_yi)}</span>
+        （大盘 300/50 <b class="mono">${fmtYi(off.large_core_flow_yi)}</b> · 中小盘 500/1000 <b class="mono">${fmtYi(off.smallmid_core_flow_yi)}</b>）
+        <span style="margin-left:10px;"><b>盘中分时量比：</b>大盘 <b class="mono">${intra.large_vrp != null ? intra.large_vrp + "x" : "--"}</b> (预估 ${intra.large_proj_yi ?? "--"}亿 / ${esc(intra.large_flow_side || "--")}) · 中小盘 <b class="mono">${intra.smallmid_vrp != null ? intra.smallmid_vrp + "x" : "--"}</b> (预估 ${intra.smallmid_proj_yi ?? "--"}亿 / ${esc(intra.smallmid_flow_side || "--")})</span>
+      </div>
+      <div style="margin-top:4px;"><b>判读：</b>${esc((al.reasons || []).join("；") || "--")}${esc(calTags)}</div>
+      <div style="margin-top:4px;color:var(--muted);"><b>当前实盘状态距离：</b>${esc(regDist || "--")}</div>
+      ${annHtml}
+    `;
+    const perOff = off.per_etf || {};
+    const perIn = intra.per_etf || {};
+    const codes = Object.keys(perOff).length ? Object.keys(perOff) : Object.keys(perIn);
+    tbody.innerHTML = codes.map((c) => {
+      const o = perOff[c] || {};
+      const q = perIn[c] || {};
+      const bucketCn = o.bucket === "LARGE_CORE" ? "大盘 300/50" : (o.bucket === "SMALLMID_CORE" ? "中小盘 500/1000" : "--");
+      const premTxt = q.iopv_prem_pct != null ? `${q.iopv_prem_pct >= 0 ? "+" : ""}${Number(q.iopv_prem_pct).toFixed(2)}%` : "--";
+      return `
+        <tr>
+          <td><div class="stock-name">${esc(o.name || q.name || c)} <span class="mono text-muted">${esc(c)}</span></div></td>
+          <td><span class="badge ${o.bucket === "LARGE_CORE" ? "badge-accent" : "badge-purple"}">${bucketCn}</span></td>
+          <td class="num-col mono">${o.delta_shares_wan != null ? `${o.delta_shares_wan >= 0 ? "+" : ""}${Number(o.delta_shares_wan).toFixed(0)}` : "--"}</td>
+          <td class="num-col mono ${dirClass(o.flow_yi)}" style="font-weight:700;">${o.flow_yi != null ? fmtYi(o.flow_yi) : "--"}</td>
+          <td class="num-col mono">${q.cum_amt_yi != null ? Number(q.cum_amt_yi).toFixed(2) : "--"}</td>
+          <td class="num-col mono"><span class="${dirClass(q.chg_pct)}">${fmtPct(q.chg_pct)}</span> / ${premTxt}</td>
+          <td><span class="badge ${o.status === "OK" ? "badge-ok" : "badge-muted"}">${esc(o.status || "--")}</span></td>
+        </tr>
+      `;
+    }).join("") || `<tr><td colspan="7" class="text-muted" style="text-align:center;padding:12px;">暂无宽基份额数据</td></tr>`;
+    const foot = $("stabFootNote");
+    if (foot) {
+      foot.innerHTML = `<div>${esc(al.historical_base_rate || "")}</div><div style="margin-top:2px;">${esc(al.read_only_disclaimer || "")} · 更新时间: ${esc(sf.generated_at || "--")}</div>`;
+    }
   }
 
   function renderMarginAlerts(snap) {
@@ -2006,6 +2087,7 @@
   function renderAll(snap) {
     state.snap = snap;
     renderIndicesAndHealth(snap);
+    renderStabilizationRadar(snap);
     renderMarginAlerts(snap);
     renderTwoWeekComparison(snap);
     renderSentinelAndAttribution(snap);

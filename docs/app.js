@@ -141,7 +141,7 @@
       <div class="kpi-card">
         <div class="kpi-label"><span>大盘择时 &amp; 隔夜宏观</span><span class="badge ${reg.risk_off ? "badge-warn" : "badge-ok"}">${reg.risk_off ? "RISK_OFF 避险" : "正常进攻"}</span></div>
         <div class="kpi-value mono" style="font-size:18px;">宽度 ${reg.breadth_pct ?? "--"}%</div>
-        <div class="kpi-sub">宏观门禁 <b class="${mg.level === "GREEN" ? "text-down" : "text-warn"}">${esc(mg.level || "GREEN")}</b> · 选股日 ${esc(reg.picks_as_of || "--")}</div>
+        <div class="kpi-sub">${reg.risk_off && reg.sh_live_gap_ma60_pct != null ? `实时距MA60 <b class="mono">${reg.sh_live_gap_ma60_pct > 0 ? "+" : ""}${Number(reg.sh_live_gap_ma60_pct).toFixed(2)}%</b> · 解锁需≥42%/52%` : `宏观门禁 <b class="${mg.level === "GREEN" ? "text-down" : "text-warn"}">${esc(mg.level || "GREEN")}</b> · 选股日 ${esc(reg.picks_as_of || "--")}`}</div>
       </div>
     `;
   }
@@ -907,36 +907,52 @@
         <div><b>避险 ETF 防御引擎（双层独立配额）：</b>仅当大盘切入 <b>RISK_OFF</b>（上证破 MA60 且宽度 &lt;28%）清仓股票后激活。实盘单只硬上限 <b class="mono">${capPct}% (${capYuan})</b>（严守单笔防乌龙指护栏）：T1 黄金/QDII（最多2只）+ T2 独立十年国债 <code>511260</code>（最多1只，状态：<b>${bt2StateLabel}</b>）。</div>
         <div style="margin-top:4px;color:var(--muted);">溢价防接盘门限：${esc(etf.qdii_guard || "")} · 当前大盘状态：${etf.risk_off_active ? "RISK_OFF 已激活" : "未触发（大盘正常，持续待命）"}</div>
       `;
-      const rowsHtml = (etf.rows || []).map((e) => `
+      const rowsHtml = (etf.rows || []).map((e) => {
+        const premTxt = e.iopv_premium_pct != null ? `${Number(e.iopv_premium_pct) >= 0 ? "+" : ""}${Number(e.iopv_premium_pct).toFixed(2)}%` : "--";
+        const premCls = e.qdii_blocked ? "text-up" : "text-muted";
+        let statusBadge = `<span class="badge badge-muted">不达标 (${esc(e.reason)})</span>`;
+        if (e.eligible && e.qdii_blocked) {
+          statusBadge = `<span class="badge badge-warn">趋势达标 · ${esc(e.qdii_block_reason || "溢价硬锁拦下")}</span>`;
+        } else if (e.eligible) {
+          statusBadge = `<span class="badge badge-up">符合避险切入</span>`;
+        }
+        return `
         <tr>
           <td><div class="stock-name"><span class="badge badge-muted" style="margin-right:6px;">T1</span>${esc(e.name)} <span class="mono text-muted">${esc(e.code)}</span></div></td>
           <td class="num-col mono" style="font-weight:700;">¥${e.price.toFixed(3)}</td>
           <td class="num-col mono ${dirClass(e.day_chg_pct)}">${fmtPct(e.day_chg_pct)}</td>
+          <td class="num-col mono ${premCls}" style="font-weight:${e.qdii_blocked ? "700" : "500"};">${premTxt}</td>
           <td class="num-col mono">${e.ma20 != null ? e.ma20.toFixed(3) : "--"} / ${e.ma60 != null ? e.ma60.toFixed(3) : "--"}</td>
           <td class="num-col mono ${dirClass(e.mom20_pct)}">${fmtPct(e.mom20_pct)}</td>
           <td class="num-col mono ${dirClass(e.mom60_pct)}">${fmtPct(e.mom60_pct)}</td>
           <td class="num-col mono">${e.sharpe_mom != null ? e.sharpe_mom.toFixed(3) : "--"}</td>
-          <td>${e.eligible ? `<span class="badge badge-up">符合避险切入</span>` : `<span class="badge badge-muted">不达标 (${esc(e.reason)})</span>`}</td>
+          <td>${statusBadge}</td>
         </tr>
-      `).join("");
-      const bt2RowsHtml = (bt2.rows || []).map((b) => `
+      `;
+      }).join("");
+      const bt2RowsHtml = (bt2.rows || []).map((b) => {
+        const bPremTxt = b.iopv_premium_pct != null ? `${Number(b.iopv_premium_pct) >= 0 ? "+" : ""}${Number(b.iopv_premium_pct).toFixed(2)}%` : "--";
+        return `
         <tr>
           <td><div class="stock-name"><span class="badge badge-accent" style="margin-right:6px;">T2 独立债</span>${esc(b.name)} <span class="mono text-muted">${esc(b.code)}</span></div></td>
           <td class="num-col mono" style="font-weight:700;">¥${Number(b.price || 0).toFixed(3)}</td>
           <td class="num-col mono ${dirClass(b.day_chg_pct)}">${fmtPct(b.day_chg_pct)}</td>
+          <td class="num-col mono text-muted">${bPremTxt}</td>
           <td class="num-col mono">${b.ma20 != null ? b.ma20.toFixed(3) : "--"} / ${b.ma60 != null ? b.ma60.toFixed(3) : "--"}</td>
           <td class="num-col mono ${dirClass(b.mom20_pct)}">${fmtPct(b.mom20_pct)}</td>
           <td class="num-col mono text-muted">硬止损 ${bt2.hard_stop_pct ?? -1.0}%</td>
           <td class="num-col mono text-muted">MA60滞回持仓</td>
           <td>${b.entry_eligible ? `<span class="badge badge-ok">趋势达标 (${bt2StateLabel})</span>` : `<span class="badge badge-muted">${esc(b.reason || "待刷新")}</span>`}</td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
       $("buyPanelContent").innerHTML = `
         <div class="table-wrap" style="border:1px solid var(--border);border-radius:var(--radius-sm);">
           <table>
             <thead>
               <tr>
                 <th>避险 ETF</th><th class="num-col">现价</th><th class="num-col">今日涨跌</th>
+                <th class="num-col">实时溢价(IOPV)</th>
                 <th class="num-col">MA20 / MA60</th><th class="num-col">20日动量</th><th class="num-col">60日动量/止损</th>
                 <th class="num-col">夏普动量/规则</th><th>是否合格</th>
               </tr>
@@ -1368,7 +1384,11 @@
       dateBadge.textContent = `官方份额日: ${off.stat_date || "--"} (前日 ${off.previous_stat_date || "--"})`;
     }
     const fmtYi = (v) => (v == null ? "--" : `${Number(v) >= 0 ? "+" : ""}${Number(v).toFixed(2)}亿`);
-    const regDist = (al.regime_exit_distance && al.regime_exit_distance.summary) ? al.regime_exit_distance.summary : "";
+    const regDistObj = al.regime_exit_distance || {};
+    const regDist = regDistObj.summary ? regDistObj.summary : "";
+    const liveDistSuffix = (regDistObj.live_sh_price != null && regDistObj.live_gap_to_ma60_pct != null)
+      ? ` ｜ 盘中实时上证 ${Number(regDistObj.live_sh_price).toFixed(2)}（距MA60 ${Number(regDistObj.live_gap_to_ma60_pct) > 0 ? "+" : ""}${Number(regDistObj.live_gap_to_ma60_pct).toFixed(2)}%，仅盘中参考，解锁仍按收盘口径）`
+      : "";
     const calTags = (al.calendar_distortion_tags || []).length ? ` · 日历提示: ${(al.calendar_distortion_tags || []).join("/")}` : "";
     const annHtml = anns.length
       ? `<div style="margin-top:6px;color:var(--up);font-weight:600;">权威增持公告捕获 (${anns.length}条): ${anns.map((a) => `[${esc(a.entity)}/${esc(a.action_kind)}] ${esc(a.excerpt)}`).join(" | ")}</div>`
@@ -1381,7 +1401,7 @@
         <span style="margin-left:10px;"><b>盘中分时量比：</b>大盘 <b class="mono">${intra.large_vrp != null ? intra.large_vrp + "x" : "--"}</b> (预估 ${intra.large_proj_yi ?? "--"}亿 / ${esc(intra.large_flow_side || "--")}) · 中小盘 <b class="mono">${intra.smallmid_vrp != null ? intra.smallmid_vrp + "x" : "--"}</b> (预估 ${intra.smallmid_proj_yi ?? "--"}亿 / ${esc(intra.smallmid_flow_side || "--")})</span>
       </div>
       <div style="margin-top:4px;"><b>判读：</b>${esc((al.reasons || []).join("；") || "--")}${esc(calTags)}</div>
-      <div style="margin-top:4px;color:var(--muted);"><b>当前实盘状态距离：</b>${esc(regDist || "--")}</div>
+      <div style="margin-top:4px;color:var(--muted);"><b>当前实盘状态距离：</b>${esc((regDist || "--") + liveDistSuffix)}</div>
       ${annHtml}
     `;
     const perOff = off.per_etf || {};

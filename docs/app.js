@@ -160,9 +160,10 @@
       $("cmpPeriodBadge").textContent = `运行第 ${cmp.weeks_elapsed || 2} 周 · ${cmp.trading_days || 0} 个交易日 (${cmp.latest_date || "--"})`;
     }
     if ($("cmpAuditBadge")) {
-      $("cmpAuditBadge").textContent = cmp.is_live_intraday
-        ? "盘中实时折算 · 同口径含税费"
-        : "券商收盘逐分对账 · 已扣真实税费";
+      const gaps = cmp.incomplete_marks?.length || cmp.unconfirmed_sessions?.length;
+      $("cmpAuditBadge").textContent = gaps ? "缺价或待核 · 截至最近完整时点"
+        : cmp.is_live_intraday ? "盘中实时估算" : "券商收盘净值 · 交易归因另核";
+      $("cmpAuditBadge").className = "badge " + (gaps || cmp.is_live_intraday ? "badge-warn" : "badge-accent");
     }
     if ($("cmpSummaryCallout")) {
       $("cmpSummaryCallout").textContent = cmp.executive_summary_cn || "";
@@ -173,7 +174,7 @@
       <div class="cmp-card card-quant">
         <div class="cmp-card-head">
           <span class="cmp-card-label"><i class="cmp-dot quant"></i>使用六层量化系统（实际结果）</span>
-          <span class="badge badge-accent">${q.slots_count || 13} 仓分散 · 含税费</span>
+          <span class="badge badge-accent">${q.slots_count ?? "待核"} 仓 · 当前持仓</span>
         </div>
         <div class="cmp-card-figure">
           <span class="cmp-big-num mono">${fmtMoney(q.current_equity)}</span>
@@ -182,7 +183,7 @@
         <div class="cmp-meta-row">
           <span>较起初 <b class="mono ${dirClass(q.pnl_yuan)}">${fmtMoney(q.pnl_yuan, true)}</b></span>
           <span>峰值 <b class="mono">${fmtWan(q.peak_equity)}</b> (${fmtPct(q.peak_pct)})</span>
-          <span>单票上限 <b class="mono">${q.max_single_weight_pct ?? "--"}%</b></span>
+          <span>当前单票最大 <b class="mono">${q.max_single_weight_pct ?? "--"}%</b></span>
         </div>
       </div>
 
@@ -1908,6 +1909,34 @@
         a6El.innerHTML = "";
         return;
       }
+      const ev = snap.policy_evidence;
+      const fmtEv = (n, unit = "") => n == null || !Number.isFinite(Number(n)) ? "待核" : esc(Number(n).toFixed(2)) + unit;
+      const matrix = (rows = {}) => {
+        const names = {raw:"原始评分",raw_always:"原评分·无避险",raw_no_refill:"原评分·弱市不补",
+          F5:"评分减波动 F5",F5_always:"F5·无避险",F5_no_refill:"F5·弱市不补",F5_taper:"F5·分档仓位",
+          F5_risk_budget:"F5·风险预算",F5_fast:"F5·快速换仓",F5_delayed:"F5·延迟一天",
+          low_in_band:"候选池低波",low_all:"全池低波",random:"随机对照",cash:"现金"};
+        return Object.entries(rows).map(([name,x]) =>
+          '<tr><td>'+esc(names[name] || name)+'</td>'+[x.net_pct,x.dd_pct,x.exposure,x.last_pct,x.stress_1_5,x.stress_2].map(n =>
+            '<td style="padding:4px 8px;text-align:right">'+fmtEv(n,"%")+'</td>').join("")+
+          '<td>'+esc(x.ci_bp?.join(" ~ ") ?? "样本不足")+'</td></tr>').join("");
+      };
+      const hist = ev?.reports?.historical;
+      const paper = ev?.reports?.prospective;
+      const diagTable = r => r?.n ? `<div style="overflow:auto"><table style="width:100%;white-space:nowrap">
+        <thead><tr><th>主板模拟 · ${esc(r.dates?.join(" 至 "))}</th><th>净收益</th><th>最大回撤</th><th>平均仓位</th><th>末期 ${esc(r.arms?.raw?.last_period)}</th><th>成本×1.5</th><th>成本×2</th><th>比原评分日差 95% 区间 (bp)</th></tr></thead>
+        <tbody>${matrix(r.arms)}</tbody></table></div>` : '<div>尚无完整交易日，不能判断收益。</div>';
+      const evPanel = ev ? `<div style="margin:10px 0;padding:12px;border:1px solid var(--accent-border);border-radius:10px;font-size:12px;line-height:1.7">
+        <b>核验与反例 · ${ev.snapshot_aligned ? "收盘资料同日" : "资料缺失、盘中或日期未对齐"} · 新策略仅模拟</b><br>
+        与原仓差 ${fmtEv(ev.since_takeover?.vs_original," 元")} · 与上证等本金差 ${fmtEv(ev.since_takeover?.vs_sh," 元")} · 实盘回撤 ${fmtEv(ev.since_takeover?.dd,"%")} · 原仓回撤 ${fmtEv(ev.since_takeover?.original_dd,"%")}<br>
+        主板第 7–36 名次日开盘至收盘毛超额均值 ${fmtEv(ev.buy_band?.H1d,"%")}（${esc(ev.buy_band_n?.H1d ?? "待核")} 日，当日不可卖出） · 开盘至第 5 日 ${fmtEv(ev.buy_band?.H5d,"%")}<br>
+        现金与持仓缺证 ${esc(ev.unverified_days?.length ?? "待核")} 日 · 成交到达价往返中位成本 ${fmtEv(ev.costs?.arrival?.median_bps," bp")}（${esc(ev.costs?.arrival?.n ?? "待核")} 个配对片段，费用估算）<br>
+        F5 信号前瞻 ${esc(ev.forward_signals ?? "待核")} 日 · 含历史诊断 ${esc(ev.all_diagnostic_signals ?? "待核")} 日 · 成本模拟前瞻 ${esc(paper?.n ?? "待核")} 日 · ${ev.sealed ? "信号已封存" : "信号未核"}
+        <details><summary style="cursor:pointer;font-weight:600">展开全部对照，包括跑输组和成本压力</summary>
+          <b>前瞻模拟</b>${diagTable(paper)}
+          <b>历史诊断，不能当成实盘业绩</b>${diagTable(hist)}
+          13 只主板股 · 次日开盘近似成交 · 收盘触发止损 · 未复现盘中盘口、跨板块和全部交易限制。区间未校正多次试验。
+        </details></div>` : "";
       const mrcTop = (l4.mrc_top || []).slice(0, 3)
         .map((x) => `${esc(x.name)} ${Number(x.risk_share_pct || 0).toFixed(1)}%`)
         .join(" · ");
@@ -1925,9 +1954,10 @@
       ` : "";
       a6El.innerHTML = `
         <div class="attr6-header">
-          <div style="font-weight:700;font-size:13px;">📊 6 层逐分平账归因桥 &amp; 科技风险集中度 (MRC)</div>
-          <span class="badge badge-ok">对账差额 ¥${Number(rec.reconcile_gap_yuan || 0).toFixed(2)} · 区间 ${esc(a6.period_start || "")} ~ ${esc(a6.as_of_date || "")}</span>
+          <div style="font-weight:700;font-size:13px;">📊 6 层净值归因 &amp; 科技风险集中度 (MRC)</div>
+          <span class="badge badge-warn">净值归因待核 · 未解释 ${fmtEv(rec.unallocated_yuan ?? rec.legacy_and_cash_residual_yuan," 元")} · 区间 ${esc(a6.period_start || "")} ~ ${esc(a6.as_of_date || "")}</span>
         </div>
+        ${evPanel}
         <div class="attr6-grid">
           <div class="attr6-box">
             <div class="attr6-box-k">官方券商累计净值变化 (ΔNAV)</div>
@@ -1935,9 +1965,9 @@
             <div class="attr6-box-s">基线 ¥${Number(rec.baseline_equity_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:2})} → 现值 ¥${Number(rec.latest_eod_equity_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:2})}</div>
           </div>
           <div class="attr6-box">
-            <div class="attr6-box-k">ML 已实现 + 在手浮盈 + 旧仓残差</div>
+            <div class="attr6-box-k">交易日志估计 · 已实现与在手浮盈</div>
             <div class="attr6-box-v mono">${fmtMoney(rec.ml_realized_net_pnl_yuan, true)} / ${fmtMoney(rec.ml_open_unrealized_pnl_yuan, true)}</div>
-            <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 可用现金 ¥${Number(rec.available_cash_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:0})} · 旧仓差 ${fmtMoney(rec.legacy_and_cash_residual_yuan, true)}</div>
+            <div class="attr6-box-s">ML净计 ${fmtMoney(rec.ml_total_pnl_yuan, true)} · 可用现金 ¥${Number(rec.available_cash_yuan || 0).toLocaleString("zh-CN", {maximumFractionDigits:0})} · 归因未解释 ${fmtEv(rec.legacy_and_cash_residual_yuan, " 元")}</div>
           </div>
           <div class="attr6-box">
             <div class="attr6-box-k">风格风险集中度 (MRC) &amp; PCA 主成分</div>
@@ -1946,7 +1976,7 @@
           </div>
           <div class="attr6-box">
             <div class="attr6-box-k">OOS 全局IC vs 头部买区背离监控 &amp; 成交账本</div>
-            <div class="attr6-box-v mono">H1 IC ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_mean_ic_1d != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_mean_ic_1d).toFixed(4) : "--"} (n=${esc(a6.layers?.L2_L3_alpha_scoring?.untouched_oos_n_1d ?? 0)}) · Top6累 ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_top6_cum_h1 != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_top6_cum_h1).toFixed(1) + "%" : "--"} · ${esc(a6.layers?.L2_L3_alpha_scoring?.buy_band_alert || "NORMAL")}</div>
+            <div class="attr6-box-v mono">H1 IC ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_mean_ic_1d != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_mean_ic_1d).toFixed(4) : "--"} (n=${esc(a6.layers?.L2_L3_alpha_scoring?.untouched_oos_n_1d ?? "待核")}) · Top6累 ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_top6_cum_h1 != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_top6_cum_h1).toFixed(1) + "%" : "--"} · ${esc(a6.layers?.L2_L3_alpha_scoring?.buy_band_alert || "待核")}</div>
             <div class="attr6-box-s">D9(10-20%)日均超额 ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_d9_mean_h1 != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_d9_mean_h1).toFixed(2) + "%" : "--"} · β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"} · L1体检 全度${esc(a6.layers?.L1_data_index?.hygiene_scores?.completeness_score ?? "--")}/准度${esc(a6.layers?.L1_data_index?.hygiene_scores?.accuracy_score ?? "--")} · 账本 ${esc(a6.layers?.L6_execution_reconcile?.realized_source || "journal_estimate_fallback")} · 影子(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0}/E4=${shEv.E4_COND_NTZ_REVIEW || 0}/E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
           </div>
         </div>

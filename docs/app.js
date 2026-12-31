@@ -213,7 +213,7 @@
         </div>
         <div class="cmp-meta-row">
           <span>跑赢上证 <b class="mono ${dirClass(sp.vs_sh_pct)}">${fmtPct(sp.vs_sh_pct)}</b></span>
-          <span>日度胜率 <b class="mono">${sp.win_days || 0}/${sp.total_days || 0} 日</b></span>
+          <span>逐日跑赢 <b class="mono">${sp.win_days || 0}/${sp.total_days || 0} 日</b>${sp.cum_lead_days != null ? ` (净值领先 ${sp.cum_lead_days}/${sp.total_days})` : ""}</span>
           <span>峰值超额 <b class="mono ${dirClass(sp.peak_spread_yuan)}">${fmtMoney(sp.peak_spread_yuan, true)}</b></span>
         </div>
       </div>
@@ -833,9 +833,12 @@
       const q = bq[tab];
       const gateTxt = tab === "main" ? br.main_gate : br.b20_gate;
       const openStart = (br.window || "09:40").slice(0, 5);
-      const openMsg = q.open_slots > 0
-        ? `<b class="text-up">当前空余 ${q.open_slots} 席位！下个交易日 ${esc(openStart)} 后将按下方「第1顺位」自动买入</b>`
-        : `<b>当前 ${q.cur_slots}/${q.max_slots} 已满仓</b>：仅当该板块有持仓触发卖出腾出槽位后，按下方顺位自动补入`;
+      const isRoActive = Boolean((bq.etf || {}).risk_off_active);
+      const openMsg = isRoActive
+        ? `<b class="text-warn">当前处于 RISK_OFF 熊市避险状态：暂停全部股票新买（下方候选仅供观察，等大盘解锁后启用）</b>`
+        : (q.open_slots > 0
+          ? `<b class="text-up">当前空余 ${q.open_slots} 席位！下个交易日 ${esc(openStart)} 后将按下方「第1顺位」自动买入</b>`
+          : `<b>当前 ${q.cur_slots}/${q.max_slots} 已满仓</b>：仅当该板块有持仓触发卖出腾出槽位后，按下方顺位自动补入`);
       $("buyGateBanner").innerHTML = `
         <div>${openMsg} · 买入时间窗：<span class="mono">${esc(br.window)}</span> · 优先级：${esc(br.priority)}</div>
         <div style="margin-top:4px;color:var(--muted);">硬门槛：${esc(gateTxt)}</div>

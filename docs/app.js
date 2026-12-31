@@ -1942,9 +1942,9 @@
             <div class="attr6-box-s">最大风格 ${esc(l4.max_macro_cluster || "--")} ${l4.max_macro_cluster_risk_share_pct != null ? Number(l4.max_macro_cluster_risk_share_pct).toFixed(1) + "%" : "--"} · 个股有效数 ${esc(l4.effective_bets ?? "--")} / PCA有效数 ${esc(l4.pca_effective_bets ?? "--")} · Top3: ${mrcTop || "--"}</div>
           </div>
           <div class="attr6-box">
-            <div class="attr6-box-k">OOS IC (小样本观察) &amp; 隔夜美股 Beta &amp; 成交账本</div>
-            <div class="attr6-box-v mono">H1 IC ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_mean_ic_1d != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_mean_ic_1d).toFixed(4) : "--"} (n=${esc(a6.layers?.L2_L3_alpha_scoring?.untouched_oos_n_1d ?? 0)}) · β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"}</div>
-            <div class="attr6-box-s">L1体检 全度${esc(a6.layers?.L1_data_index?.hygiene_scores?.completeness_score ?? "--")}/准度${esc(a6.layers?.L1_data_index?.hygiene_scores?.accuracy_score ?? "--")} · 账本口径 ${esc(a6.layers?.L6_execution_reconcile?.realized_source || "journal_estimate_fallback")} · 影子(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0}/E4=${shEv.E4_COND_NTZ_REVIEW || 0}/E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
+            <div class="attr6-box-k">OOS 全局IC vs 头部买区背离监控 &amp; 成交账本</div>
+            <div class="attr6-box-v mono">H1 IC ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_mean_ic_1d != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_mean_ic_1d).toFixed(4) : "--"} (n=${esc(a6.layers?.L2_L3_alpha_scoring?.untouched_oos_n_1d ?? 0)}) · Top6累 ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_top6_cum_h1 != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_top6_cum_h1).toFixed(1) + "%" : "--"} · ${esc(a6.layers?.L2_L3_alpha_scoring?.buy_band_alert || "NORMAL")}</div>
+            <div class="attr6-box-s">D9(10-20%)日均超额 ${a6.layers?.L2_L3_alpha_scoring?.untouched_oos_d9_mean_h1 != null ? Number(a6.layers.L2_L3_alpha_scoring.untouched_oos_d9_mean_h1).toFixed(2) + "%" : "--"} · β_SOXX ${l4.portfolio_beta_us_soxx ?? "--"} · L1体检 全度${esc(a6.layers?.L1_data_index?.hygiene_scores?.completeness_score ?? "--")}/准度${esc(a6.layers?.L1_data_index?.hygiene_scores?.accuracy_score ?? "--")} · 账本 ${esc(a6.layers?.L6_execution_reconcile?.realized_source || "journal_estimate_fallback")} · 影子(${l5.shadow_telemetry_sessions || 0}日): E1=${shEv.E1_LU_FADE_SHADOW || 0}/E4=${shEv.E4_COND_NTZ_REVIEW || 0}/E7=${shEv.E7_GAP_FADE_SHADOW || 0}</div>
           </div>
         </div>
         ${ngBanner}

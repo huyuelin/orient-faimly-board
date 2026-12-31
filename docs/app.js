@@ -1909,6 +1909,7 @@
         a6El.innerHTML = "";
         return;
       }
+      const wasOpen = Boolean(a6El.querySelector("details[data-strategy]")?.open);
       const ev = snap.policy_evidence;
       const fmtEv = (n, unit = "") => n == null || !Number.isFinite(Number(n)) ? "待核" : esc(Number(n).toFixed(2)) + unit;
       const matrix = (rows = {}) => {
@@ -1929,13 +1930,14 @@
       const evPanel = ev ? `<div style="margin:10px 0;padding:12px;border:1px solid var(--accent-border);border-radius:10px;font-size:12px;line-height:1.7">
         <b>核验与反例 · ${ev.snapshot_aligned ? "收盘资料同日" : "资料缺失、盘中或日期未对齐"} · 新策略仅模拟</b><br>
         与原仓差 ${fmtEv(ev.since_takeover?.vs_original," 元")} · 与上证等本金差 ${fmtEv(ev.since_takeover?.vs_sh," 元")} · 实盘回撤 ${fmtEv(ev.since_takeover?.dd,"%")} · 原仓回撤 ${fmtEv(ev.since_takeover?.original_dd,"%")}<br>
-        主板第 7–36 名次日开盘至收盘毛超额均值 ${fmtEv(ev.buy_band?.H1d,"%")}（${esc(ev.buy_band_n?.H1d ?? "待核")} 日，当日不可卖出） · 开盘至第 5 日 ${fmtEv(ev.buy_band?.H5d,"%")}<br>
+        主板第 7–36 名次日开盘至收盘毛超额均值 ${fmtEv(ev.buy_band?.H1d,"%")}（${esc(ev.buy_band_n?.H1d ?? "待核")} 日，当日不可卖出） · 开盘至第 5 日 ${fmtEv(ev.buy_band?.H5d,"%")}（${esc(ev.buy_band_n?.H5d ?? "待核")} 期） · 第 10 日 ${fmtEv(ev.buy_band?.H10d,"%")}（${esc(ev.buy_band_n?.H10d ?? "待核")} 期）<br>
         现金与持仓缺证 ${esc(ev.unverified_days?.length ?? "待核")} 日 · 成交到达价往返中位成本 ${fmtEv(ev.costs?.arrival?.median_bps," bp")}（${esc(ev.costs?.arrival?.n ?? "待核")} 个配对片段，费用估算）<br>
         清仓后若原股数不动，与实盘差额（正值为持有更好，未模拟后续卖出）
         ${ev.switch?.hold_minus_live_yuan?.slice(-5).map(r => esc(r.date) + " " + fmtEv(r.delta," 元")).join(" · ") || "待核"}<br>
-        提前买入对照 · 同股同量 09:50 足量卖一 ${esc(ev.entry_clock?.covered ?? "待核")}/${esc(ev.entry_clock?.eligible ?? "待核")} 笔 · 早买节省 ${fmtEv(ev.entry_clock?.saved_by_earlier_entry_yuan," 元")}，仅为报价比较<br>
+        提前买入对照 · 同股同量 09:50 足量卖一 ${esc(ev.entry_clock?.covered ?? "待核")}/${esc(ev.entry_clock?.eligible ?? "待核")} 笔 · 早买成本优势 ${fmtEv(ev.entry_clock?.saved_by_earlier_entry_yuan," 元")}（负值为多付，仅比较报价）<br>
         F5 信号前瞻 ${esc(ev.forward_signals ?? "待核")} 日 · 含历史诊断 ${esc(ev.all_diagnostic_signals ?? "待核")} 日 · 成本模拟前瞻 ${esc(paper?.n ?? "待核")} 日 · ${ev.sealed ? "信号已封存" : "信号未核"}
-        <details><summary style="cursor:pointer;font-weight:600">展开全部对照，包括跑输组和成本压力</summary>
+        <br>历史反例 · F5 末期 ${fmtEv(hist?.arms?.F5?.last_pct,"%")}，原评分末期 ${fmtEv(hist?.arms?.raw?.last_pct,"%")}。F5 全期 ${fmtEv(hist?.arms?.F5?.net_pct,"%")}，延迟一天全期 ${fmtEv(hist?.arms?.F5_delayed?.net_pct,"%")}。末期截至 ${esc(hist?.dates?.[1] ?? "待核")}。
+        <details data-strategy ${wasOpen ? "open" : ""}><summary style="cursor:pointer;font-weight:600">全部对照，包括跑输组和成本压力</summary>
           <b>前瞻模拟</b>${diagTable(paper)}
           <b>历史诊断，不能当成实盘业绩</b>${diagTable(hist)}
           13 只主板股 · 次日开盘近似成交 · 收盘触发止损 · 未复现盘中盘口、跨板块和全部交易限制。区间未校正多次试验。

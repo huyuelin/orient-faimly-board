@@ -1749,6 +1749,13 @@
     }, 60);
   }
 
+  function isSentinelFresh(sw) {
+    const checked = Number(sw.checked_ts) * 1000 ||
+      Date.parse(String(sw.checked_at || "").replace(" CST", "+08:00").replace(" ", "T"));
+    const age = Date.now() - checked;
+    return Number.isFinite(age) && age >= 0 && age <= 180000;
+  }
+
   function renderIncidentDetails(snap) {
     const body = $("incidentDetailsBody");
     const badge = $("incidentStatusBadge");
@@ -1771,16 +1778,16 @@
       }
     } else if (critCnt > 0 || incidents.length > 0 || alerts.length > 0) {
       badge.className = "badge badge-warn";
-      badge.textContent = `✅ 今日曾发事故×${Math.max(critCnt, incidents.length)} · 已核账解除`;
+      badge.textContent = `本次快照记录事故 ${Math.max(critCnt, incidents.length)} 起 · 告警 ${alerts.length} 条`;
       if ($("navIncidentBadge")) $("navIncidentBadge").style.display = "none";
     } else {
-      badge.className = "badge badge-ok";
-      badge.textContent = "🟢 今日零异常与严重事故";
+      badge.className = isSentinelFresh(sw) && sw.severity === "GREEN" ? "badge badge-ok" : "badge badge-warn";
+      badge.textContent = sw.checked_at ? "本次快照未列异常" : "待哨兵更新";
       if ($("navIncidentBadge")) $("navIncidentBadge").style.display = "none";
     }
 
     if (incidents.length === 0 && alerts.length === 0 && timeline.length === 0) {
-      body.innerHTML = `<div style="font-size:12.5px;color:var(--down);font-weight:600;">🟢 今日零异常事件与严重事故，风控不变量 I1–I14 保持 100% 完好，全部监控与止损在线。</div>`;
+      body.innerHTML = `<div style="font-size:12.5px;color:var(--down);font-weight:600;">哨兵记录时间 ${esc(sw.checked_at || "未知")}。本次无事故明细，登录和风控状态须单独核验。</div>`;
       return;
     }
 
@@ -1851,7 +1858,14 @@
       const sw = snap.sentinel_watchdog || {};
       const g = sw.glance_10s || {};
       const inc = sw.incident_details || {};
-      const sev = String(sw.severity || "GREEN").toUpperCase();
+      const recent = isSentinelFresh(sw);
+      const rawLevel = String(sw.severity || "UNKNOWN").toUpperCase();
+      const sev = rawLevel === "RED" ? "RED" : (recent && rawLevel === "GREEN" ? "GREEN" : "YELLOW");
+      const safety = sev === "RED" ? (g.safety_line || "哨兵红色告警，待核查")
+        : (!recent ? "哨兵快照待更新，不能确认当前交易状态"
+          : (sev === "GREEN" ? "本轮未见哨兵告警，不表示已满足买入条件" : (g.safety_line || "哨兵状态待核查")));
+      const incidentSummary = (inc.critical_incidents_today || (inc.incidents || []).length || (sw.alerts || []).length)
+        ? (g.event_line || "有事件记录，请查看详情") : (sw.checked_at ? "本次快照未列事故" : "暂无事故快照");
       sgEl.className = `sentinel-glance level-${sev.toLowerCase()}`;
       const frozenWarn = snap.risk?.frozen_unknown_order ? " · ⚠️ I7 冻结将暂停自动止损，请核查券商！" : "";
       const genAgeMin = snap.generated_at
@@ -1869,20 +1883,20 @@
       sgEl.innerHTML = `
         <div class="sg-cell">
           <div class="sg-k">① 开会 10 秒速览 · 安全状态</div>
-          <div class="sg-v">${esc(g.safety_line || "🟢 0-Token Tier-0 哨兵在线")}${esc(frozenWarn)}</div>
+          <div class="sg-v">${esc(safety)}${esc(frozenWarn)}</div>
         </div>
         <div class="sg-cell sg-cell-clickable" id="sgIncidentCard" role="button" tabindex="0" title="点击跳转到今日异常与严重事故核查详情">
           <div class="sg-k">② 今日异常事件（红灯才唤醒 Agent）</div>
-          <div class="sg-v">${esc(g.event_line || "今日零异常事件 · I1-I14 完好")}</div>
+          <div class="sg-v">${esc(incidentSummary)}</div>
           <span class="sg-jump-hint ${jumpCls}">${jumpLabel}</span>
         </div>
         <div class="sg-cell">
           <div class="sg-k">③ 机器存活与延迟自证（静默 ≠ 死机）</div>
-          <div class="sg-v mono">${esc(g.machine_line || "引擎/虚拟机在线")} · 校验 ${esc(sw.checked_at || snap.generated_at || "--")}${esc(staleNote)}</div>
+          <div class="sg-v mono">${esc(g.machine_line || "暂无进程快照")} · 校验 ${esc(sw.checked_at || "--")}${esc(staleNote)}</div>
         </div>
         <div class="sg-cell">
           <div class="sg-k">④ 止损缓冲 &amp; L4 收缩协方差风险</div>
-          <div class="sg-v">${esc(g.risk_line || "全仓安全缓冲充足")}</div>
+          <div class="sg-v">${esc(g.risk_line || "暂无风险快照")}</div>
         </div>
       `;
       const incCard = $("sgIncidentCard");
@@ -2006,8 +2020,8 @@
     const ovSt = String(rd.overall_status || wk.status || "UNKNOWN").toUpperCase();
     const badgeCls = ovSt === "PASS" ? "badge-ok" : (ovSt === "FAIL" ? "badge-up" : "badge-warn");
     badge.className = `badge ${badgeCls}`;
-    const cutS = wk.cutoff_ts ? String(wk.cutoff_ts).slice(5, 16) : "--";
-    badge.textContent = `白盒 ${ovSt} · 影子alpha=0 · 截至 ${cutS} · 目标 ${rd.target_open_date || wk.target_open_date || "--"}`;
+    const cutS = wk.cutoff_ts ? String(wk.cutoff_ts).slice(5, 16).replace("T"," ") : "待更新";
+    badge.textContent = `盘前核验 ${ovSt} · 新闻 ${cutS} · 目标 ${rd.target_open_date || wk.target_open_date || "--"}`;
 
     // 1. L1..L6 explicit readiness cards (PASS/WARN/FAIL/STALE/UNKNOWN — zero false greens)
     const layers = Array.isArray(rd.layers) ? rd.layers : [];
@@ -2053,10 +2067,11 @@
     const t2Arr = Array.isArray(wk.t2_events) ? wk.t2_events : (Array.isArray(wk.t2_headlines) ? wk.t2_headlines : []);
     const t3Arr = Array.isArray(wk.t3_rumors) ? wk.t3_rumors : (Array.isArray(wk.t3_rumor_summary) ? wk.t3_rumor_summary : []);
     const cnts = wk.counts || {};
+    const newsCount = value => wk.cutoff_ts ? value : "待更新";
     const tabDefs = [
-      ["T1", `T1 官方 (${cnts.t1_official ?? t1Arr.length})`],
-      ["T2", `T2 权威 (${cnts.t2_authoritative ?? t2Arr.length})`],
-      ["T3", `T3 小作文风险轨 (${cnts.t3_rumors_decoupled ?? t3Arr.length})`],
+      ["T1", `T1 官方 (${newsCount(cnts.t1_official ?? t1Arr.length)})`],
+      ["T2", `T2 权威 (${newsCount(cnts.t2_authoritative ?? t2Arr.length)})`],
+      ["T3", `T3 小作文风险轨 (${newsCount(cnts.t3_rumors_decoupled ?? t3Arr.length)})`],
     ];
     tabsWrap.innerHTML = tabDefs.map(([k, lbl]) =>
       `<button class="tab-btn ${state.weekendTier === k ? "active" : ""}" data-wktier="${k}">${esc(lbl)}</button>`
@@ -2092,7 +2107,7 @@
             </div>
           `;
         }).join("")
-      : `<div class="text-muted" style="padding:10px;">当前分轨（${esc(state.weekendTier)}）在周五 15:00 后暂无满足严格 PIT 校验的记录。</div>`;
+      : `<div class="text-muted" style="padding:10px;">${wk.cutoff_ts ? "当前分轨暂无通过时间校验的记录。" : "本次开盘的新闻数据待更新。"}</div>`;
 
     // 4. Causal Impact Table (Exact holdings on local; anonymized sector aggregate on public!)
     const isPub = Boolean(snap.public_mode);
@@ -2136,8 +2151,8 @@
       </div>
     `).join("") + `
       <div class="gate-banner" style="margin:4px 0 0;font-size:12px;">
-        <b>Shadow-to-Live 晋级门禁：</b>当前独立样本外 ${esc(pg.current_oos_independent_days ?? 0)} / ${esc(pg.required_oos_independent_days ?? 60)} 交易日 ·
-        需满足 DSR ≥ ${esc(pg.required_dsr ?? 0.95)} 且安慰剂对照 ΔPrecision 95%CI > 0（严禁自动晋级 · 周一 B0 100% 冻结）。
+        <b>周末新闻模拟评估：</b>独立样本外 ${esc(pg.current_oos_independent_days ?? "--")} / ${esc(pg.required_oos_independent_days ?? 60)} 交易日 ·
+        需满足 DSR ≥ ${esc(pg.required_dsr ?? 0.95)} 且安慰剂对照 ΔPrecision 95%CI > 0（不得自动上线，与选股策略前瞻分开统计）。
       </div>
     `;
   }

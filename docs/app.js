@@ -704,7 +704,7 @@
 
   function renderHoldings(snap) {
     const hList = snap.holdings || [];
-    $("holdingsCountBadge").textContent = `当前持仓 ${hList.length} 只`;
+    $("holdingsCountBadge").textContent = snap.public_mode ? "公网版不展示持仓明细" : `当前持仓 ${hList.length} 只`;
     const ro = snap.risk?.market_regime?.risk_off;
     $("regimePill").textContent = ro ? "大盘 RISK_OFF 避险模式" : `大盘正常 (宽度 ${snap.risk?.market_regime?.breadth_pct ?? "--"}%)`;
     $("regimePill").className = `badge ${ro ? "badge-warn" : "badge-ok"}`;
@@ -746,7 +746,7 @@
           </div>`
         : `<span class="badge badge-warn">今日&lt;5000万未进池</span><div style="font-size:10.5px;color:var(--muted);margin-top:2px;">防误杀保护 · 不触发D1</div>`;
 
-      const newsBadge = h.news_alert && h.news_alert !== "NONE"
+      const newsBadge = h.news_unknown ? `<span class="badge badge-warn">未核验</span>` : h.news_alert && h.news_alert !== "NONE"
         ? `<span class="badge badge-up">${esc(h.news_alert)}</span>`
         : `<span class="badge badge-down">安全 (${h.news_count}条)</span>`;
       const ma = h.margin_alert;
@@ -798,6 +798,12 @@
   }
 
   function renderBuyQueues(snap) {
+    if (snap.public_mode && !snap.buy_queues) {
+      $("buyTabs").innerHTML = "";
+      $("buyGateBanner").textContent = "公网版不展示候选明细";
+      $("buyPanelContent").innerHTML = "";
+      return;
+    }
     const bq = snap.buy_queues || {};
     const cn = bq.chinext || {};
     const mb = bq.main || {};
@@ -876,7 +882,7 @@
           <td class="num-col mono" style="font-weight:700;color:var(--accent);">${c.score.toFixed(4)}</td>
           <td class="num-col mono text-muted">${c.sym_rk.toFixed(3)} / ${c.lgbm_rk.toFixed(3)}</td>
           <td class="num-col mono text-muted">${c.turnover_rate.toFixed(1)}% · ${c.amount_m.toFixed(0)}M</td>
-          <td>${c.news_veto ? `<span class="badge badge-up">否决</span>` : `<span class="badge badge-down">通过 (${c.news_events}条)</span>`}</td>
+          <td>${c.news_veto ? `<span class="badge badge-up">否决</span>` : `<span class="badge ${c.news_unknown ? "badge-warn" : "badge-down"}">${c.news_unknown ? "未核验" : `通过 (${c.news_events}条)`}</span>`}</td>
           <td style="font-size:11.5px;color:var(--muted);">${esc(c.skip_reason || (hl ? `明日 ${openStart} 满足涨跌幅与点差即自动买入` : "满足全部门槛，排队候补"))}</td>
         </tr>`;
       }).join("");
@@ -1008,7 +1014,7 @@
   function renderNews(snap) {
     const n = snap.news || {};
     const bc = n.board_counts || {};
-    const vetoes = Object.keys(n.confirmed_live_vetoes || {}).length;
+    const vetoes = n.veto_count ?? Object.keys(n.confirmed_live_vetoes || {}).length;
     const cov = n.coverage || {};
     const covTxt = cov.all_100pct
       ? `100%全覆盖 (持仓${(cov.holdings||[]).join("/")}, 主${(cov.main_cands||[]).join("/")}, 创${(cov.chinext_cands||[]).join("/")}, 科${(cov.star_cands||[]).join("/")})`
@@ -1034,7 +1040,7 @@
       <div class="kpi-card">
         <div class="kpi-label">当前买侧硬否决</div>
         <div class="kpi-value mono ${vetoes > 0 ? "text-up" : "text-down"}">${vetoes} / ${n.max_vetoes_per_day || 3}</div>
-        <div class="kpi-sub">${vetoes > 0 ? "已自动拦截暴雷候选" : "今日所有候选安全无雷"}</div>
+        <div class="kpi-sub">${vetoes > 0 ? "已自动拦截暴雷候选" : "目前未记录硬否决"}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">正向追消息加分</div>
@@ -1043,8 +1049,8 @@
       </div>
       <div class="kpi-card">
         <div class="kpi-label">LLM 通道熔断</div>
-        <div class="kpi-value" style="font-size:17px;">${n.llm_breaker_open ? `<span class="text-up">已熔断(降级放行)</span>` : `<span class="text-down">通道健康</span>`}</div>
-        <div class="kpi-sub">主循环 &lt;1ms 异步读取绝不卡盘</div>
+        <div class="kpi-value" style="font-size:17px;">${n.llm_breaker_open ? `<span class="text-up">已熔断(降级放行)</span>` : `<span class="text-down">未熔断</span>`}</div>
+        <div class="kpi-sub">核验状态 ${esc(n.health_status || "UNKNOWN")}</div>
       </div>
     `;
 
@@ -1439,7 +1445,7 @@
     const sum = ma.summary || {};
     const alerts = ma.alerts || [];
     const items = ma.items || [];
-    const overall = (ma.overall_level || "GREEN").toUpperCase();
+    const overall = (ma.overall_level || "UNKNOWN").toUpperCase();
     const thr = ma.thresholds || { daily_pct: 5, cum5d_pct: 5, near_pct: 4 };
 
     // Topbar badge counter
@@ -1462,9 +1468,9 @@
     if (banner) {
       const isAlert = overall === "RED" || overall === "YELLOW";
       const collapseCls = isAlert && !state.marginBannerExpanded ? " is-collapsed-alert" : "";
-      const lvlCls = overall === "RED" ? "level-red" : (overall === "YELLOW" ? "level-yellow" : "level-green is-compact");
+      const lvlCls = overall === "RED" ? "level-red" : (overall !== "GREEN" ? "level-yellow" : "level-green is-compact");
       banner.className = `margin-top-banner ${lvlCls}${collapseCls}`;
-      const kickerText = overall === "RED"
+      const kickerText = overall === "UNKNOWN" || (overall === "GREEN" && ma.health_status !== "PASS") ? "⚠️ 两融数据无法核验" : overall === "RED"
         ? `🚨 两融 ±${thr.daily_pct}% 红灯强警示`
         : (overall === "YELLOW" ? `⚠️ 两融临近 ±${thr.daily_pct}% 警戒` : `🟢 两融 ±${thr.daily_pct}% 全线平稳`);
 
@@ -1518,7 +1524,7 @@
     // Section #sec-margin Header & Summary Bar
     if ($("marginDateBadge")) {
       $("marginDateBadge").textContent = `最新两融披露: ${ma.latest_data_date || "--"} · 阈值 ±${thr.daily_pct}%`;
-      $("marginDateBadge").className = `badge ${overall === "RED" ? "badge-up" : (overall === "YELLOW" ? "badge-warn" : "badge-down")}`;
+      $("marginDateBadge").className = `badge ${overall === "RED" ? "badge-up" : (overall !== "GREEN" ? "badge-warn" : "badge-down")}`;
     }
 
     if ($("marginSummaryBar")) {
